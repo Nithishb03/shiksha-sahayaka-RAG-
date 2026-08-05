@@ -1,0 +1,152 @@
+2026-08-05 00:02:17,551 - app.services.llm_service - INFO - LLM Service initialized (model: openai/gpt-oss-120b)
+2026-08-05 00:02:43,018 - app.services.memory_service - WARNING - Redis unavailable, using in-memory fallback: Timeout connecting to server
+2026-08-05 00:02:43,020 - app.services.stt_service - INFO - STT Service initialized with Groq Whisper: whisper-large-v3-turbo
+2026-08-05 00:02:43,021 - app.services.tts_service - INFO - TTS initialized: canopylabs/orpheus-v1-english (voice: autumn)
+2026-08-05 00:02:43,022 - app.services.rag_service - INFO - Initializing RAG service
+2026-08-05 00:02:43,023 - app.services.vector_store_service - INFO - No existing local vector store found yet.
+2026-08-05 00:02:43,023 - app.services.rag_service - INFO - Vector database not found yet. Upload a PDF to enable RAG.
+2026-08-05 00:02:43,024 - app - INFO - All services initialized successfully.
+2026-08-05 00:02:43,085 - werkzeug - INFO - [31m[1mWARNING: This is a development server. Do not use it in a production deployment. Use a production WSGI server instead.[0m
+ * Running on all addresses (0.0.0.0)
+ * Running on http://127.0.0.1:5000
+ * Running on http://192.168.1.105:5000
+2026-08-05 00:02:43,085 - werkzeug - INFO - [33mPress CTRL+C to quit[0m
+2026-08-05 00:02:43,089 - werkzeug - INFO -  * Restarting with stat
+2026-08-05 00:02:49,356 - app.services.llm_service - INFO - LLM Service initialized (model: openai/gpt-oss-120b)
+2026-08-05 00:03:15,914 - app.services.memory_service - WARNING - Redis unavailable, using in-memory fallback: Timeout connecting to server
+2026-08-05 00:03:15,915 - app.services.stt_service - INFO - STT Service initialized with Groq Whisper: whisper-large-v3-turbo
+2026-08-05 00:03:15,915 - app.services.tts_service - INFO - TTS initialized: canopylabs/orpheus-v1-english (voice: autumn)
+2026-08-05 00:03:15,916 - app.services.rag_service - INFO - Initializing RAG service
+2026-08-05 00:03:15,916 - app.services.vector_store_service - INFO - No existing local vector store found yet.
+2026-08-05 00:03:15,917 - app.services.rag_service - INFO - Vector database not found yet. Upload a PDF to enable RAG.
+2026-08-05 00:03:15,917 - app - INFO - All services initialized successfully.
+2026-08-05 00:03:15,943 - werkzeug - WARNING -  * Debugger is active!
+2026-08-05 00:03:15,952 - werkzeug - INFO -  * Debugger PIN: 160-399-416
+2026-08-05 00:19:16,352 - werkzeug - INFO -  * Detected change in 'D:\\LLM_Agri_Bot-main\\LLM_Agri_Bot-main\\app\\routes\\chat.py', reloading
+2026-08-05 00:19:20,147 - werkzeug - INFO -  * Restarting with stat
+2026-08-05 00:19:29,227 - app.services.llm_service - INFO - LLM Service initialized (model: openai/gpt-oss-120b)
+2026-08-05 00:19:55,944 - app.services.memory_service - WARNING - Redis unavailable, using in-memory fallback: Timeout connecting to server
+2026-08-05 00:19:55,945 - app.services.stt_service - INFO - STT Service initialized with Groq Whisper: whisper-large-v3-turbo
+2026-08-05 00:19:55,946 - app.services.tts_service - INFO - TTS initialized: canopylabs/orpheus-v1-english (voice: autumn)
+2026-08-05 00:19:55,947 - app.services.rag_service - INFO - Initializing RAG service
+2026-08-05 00:19:55,996 - app - INFO - All services initialized successfully.
+2026-08-05 00:19:56,034 - werkzeug - WARNING -  * Debugger is active!
+2026-08-05 00:19:56,043 - werkzeug - INFO -  * Debugger PIN: 160-399-416
+2026-08-05 00:23:59,761 - werkzeug - INFO -  * Detected change in 'D:\\LLM_Agri_Bot-main\\LLM_Agri_Bot-main\\app\\config.py', reloading
+2026-08-05 00:24:02,170 - werkzeug - INFO -  * Restarting with stat
+2026-08-05 00:24:10,113 - app.services.llm_service - INFO - LLM Service initialized (model: openai/gpt-oss-120b)
+2026-08-05 00:24:35,369 - app.services.memory_service - WARNING - Redis unavailable, using in-memory fallback: Timeout connecting to server
+2026-08-05 00:24:35,371 - app.services.stt_service - INFO - STT Service initialized with Groq Whisper: whisper-large-v3-turbo
+2026-08-05 00:24:35,372 - app.services.tts_service - INFO - TTS initialized: canopylabs/orpheus-v1-english (voice: autumn)
+2026-08-05 00:24:35,373 - app.services.rag_service - INFO - Initializing RAG service
+2026-08-05 00:24:35,375 - app - INFO - All services initialized successfully.
+2026-08-05 00:24:35,403 - werkzeug - WARNING -  * Debugger is active!
+2026-08-05 00:24:35,410 - werkzeug - INFO -  * Debugger PIN: 160-399-416
+2026-08-05 00:37:26,733 - werkzeug - INFO -  * Detected change in 'D:\\LLM_Agri_Bot-main\\LLM_Agri_Bot-main\\app\\services\\rag_service.py', reloading
+2026-08-05 00:37:30,982 - werkzeug - INFO -  * Restarting with stat
+2026-08-05 00:37:39,227 - app.services.llm_service - INFO - LLM Service initialized (model: openai/gpt-oss-120b)
+2026-08-05 00:38:06,123 - app.services.memory_service - WARNING - Redis unavailable, using in-memory fallback: Timeout connecting to server
+2026-08-05 00:38:06,124 - app.services.stt_service - INFO - STT Service initialized with Groq Whisper: whisper-large-v3-turbo
+2026-08-05 00:38:06,125 - app.services.tts_service - INFO - TTS initialized: canopylabs/orpheus-v1-english (voice: autumn)
+2026-08-05 00:38:06,126 - app.services.rag_service - INFO - Initializing RAG service
+2026-08-05 00:38:06,127 - app - INFO - All services initialized successfully.
+2026-08-05 00:38:06,162 - werkzeug - WARNING -  * Debugger is active!
+2026-08-05 00:38:06,171 - werkzeug - INFO -  * Debugger PIN: 160-399-416
+2026-08-05 00:41:45,347 - werkzeug - INFO -  * Detected change in 'D:\\LLM_Agri_Bot-main\\LLM_Agri_Bot-main\\app\\services\\rag_service.py', reloading
+2026-08-05 00:41:46,158 - werkzeug - INFO -  * Restarting with stat
+2026-08-05 00:41:53,127 - app.services.llm_service - INFO - LLM Service initialized (model: openai/gpt-oss-120b)
+2026-08-05 00:42:19,148 - app.services.memory_service - WARNING - Redis unavailable, using in-memory fallback: Timeout connecting to server
+2026-08-05 00:42:19,150 - app.services.stt_service - INFO - STT Service initialized with Groq Whisper: whisper-large-v3-turbo
+2026-08-05 00:42:19,151 - app.services.tts_service - INFO - TTS initialized: canopylabs/orpheus-v1-english (voice: autumn)
+2026-08-05 00:42:19,151 - app.services.rag_service - INFO - Initializing RAG service
+2026-08-05 00:42:19,152 - app - INFO - All services initialized successfully.
+2026-08-05 00:42:19,181 - werkzeug - WARNING -  * Debugger is active!
+2026-08-05 00:42:19,189 - werkzeug - INFO -  * Debugger PIN: 160-399-416
+2026-08-05 00:44:05,035 - werkzeug - INFO -  * Detected change in 'D:\\LLM_Agri_Bot-main\\LLM_Agri_Bot-main\\app\\routes\\chat.py', reloading
+2026-08-05 00:44:05,947 - werkzeug - INFO -  * Restarting with stat
+2026-08-05 00:44:13,375 - app.services.llm_service - INFO - LLM Service initialized (model: openai/gpt-oss-120b)
+2026-08-05 00:44:38,872 - app.services.memory_service - WARNING - Redis unavailable, using in-memory fallback: Timeout connecting to server
+2026-08-05 00:44:38,873 - app.services.stt_service - INFO - STT Service initialized with Groq Whisper: whisper-large-v3-turbo
+2026-08-05 00:44:38,874 - app.services.tts_service - INFO - TTS initialized: canopylabs/orpheus-v1-english (voice: autumn)
+2026-08-05 00:44:38,875 - app.services.rag_service - INFO - Initializing RAG service
+2026-08-05 00:44:38,876 - app - INFO - All services initialized successfully.
+2026-08-05 00:44:38,912 - werkzeug - WARNING -  * Debugger is active!
+2026-08-05 00:44:38,921 - werkzeug - INFO -  * Debugger PIN: 160-399-416
+2026-08-05 00:48:41,239 - werkzeug - INFO -  * Detected change in 'D:\\LLM_Agri_Bot-main\\LLM_Agri_Bot-main\\app\\services\\rag_service.py', reloading
+2026-08-05 00:48:42,069 - werkzeug - INFO -  * Restarting with stat
+2026-08-05 00:48:49,538 - app.services.llm_service - INFO - LLM Service initialized (model: openai/gpt-oss-120b)
+2026-08-05 00:49:15,565 - app.services.memory_service - WARNING - Redis unavailable, using in-memory fallback: Timeout connecting to server
+2026-08-05 00:49:15,567 - app.services.stt_service - INFO - STT Service initialized with Groq Whisper: whisper-large-v3-turbo
+2026-08-05 00:49:15,567 - app.services.tts_service - INFO - TTS initialized: canopylabs/orpheus-v1-english (voice: autumn)
+2026-08-05 00:49:15,568 - app.services.rag_service - INFO - Initializing RAG service
+2026-08-05 00:49:15,570 - app - INFO - All services initialized successfully.
+2026-08-05 00:49:15,597 - werkzeug - WARNING -  * Debugger is active!
+2026-08-05 00:49:15,606 - werkzeug - INFO -  * Debugger PIN: 160-399-416
+2026-08-05 00:50:36,659 - werkzeug - INFO -  * Detected change in 'D:\\LLM_Agri_Bot-main\\LLM_Agri_Bot-main\\app\\services\\rag_service.py', reloading
+2026-08-05 00:50:37,118 - werkzeug - INFO -  * Restarting with stat
+2026-08-05 00:50:45,461 - app.services.llm_service - INFO - LLM Service initialized (model: openai/gpt-oss-120b)
+2026-08-05 00:51:11,103 - app.services.memory_service - WARNING - Redis unavailable, using in-memory fallback: Timeout connecting to server
+2026-08-05 00:51:11,112 - app.services.stt_service - INFO - STT Service initialized with Groq Whisper: whisper-large-v3-turbo
+2026-08-05 00:51:11,113 - app.services.tts_service - INFO - TTS initialized: canopylabs/orpheus-v1-english (voice: autumn)
+2026-08-05 00:51:11,113 - app.services.rag_service - INFO - Initializing RAG service
+2026-08-05 00:51:11,114 - app - INFO - All services initialized successfully.
+2026-08-05 00:51:11,143 - werkzeug - WARNING -  * Debugger is active!
+2026-08-05 00:51:11,150 - werkzeug - INFO -  * Debugger PIN: 160-399-416
+2026-08-05 00:57:07,386 - werkzeug - INFO -  * Detected change in 'D:\\LLM_Agri_Bot-main\\LLM_Agri_Bot-main\\app\\services\\vector_store_service.py', reloading
+2026-08-05 00:57:09,667 - werkzeug - INFO -  * Restarting with stat
+2026-08-05 00:57:17,599 - app.services.llm_service - INFO - LLM Service initialized (model: openai/gpt-oss-120b)
+2026-08-05 00:57:44,637 - app.services.memory_service - WARNING - Redis unavailable, using in-memory fallback: Timeout connecting to server
+2026-08-05 00:57:44,639 - app.services.stt_service - INFO - STT Service initialized with Groq Whisper: whisper-large-v3-turbo
+2026-08-05 00:57:44,640 - app.services.tts_service - INFO - TTS initialized: canopylabs/orpheus-v1-english (voice: autumn)
+2026-08-05 00:57:44,641 - app.services.rag_service - INFO - Initializing RAG service
+2026-08-05 00:57:44,643 - app - INFO - All services initialized successfully.
+2026-08-05 00:57:44,677 - werkzeug - WARNING -  * Debugger is active!
+2026-08-05 00:57:44,687 - werkzeug - INFO -  * Debugger PIN: 160-399-416
+2026-08-05 01:03:50,658 - werkzeug - INFO -  * Detected change in 'D:\\LLM_Agri_Bot-main\\LLM_Agri_Bot-main\\app\\services\\rag_service.py', reloading
+2026-08-05 01:03:53,715 - werkzeug - INFO -  * Restarting with stat
+2026-08-05 01:04:02,208 - app.services.llm_service - INFO - LLM Service initialized (model: openai/gpt-oss-120b)
+2026-08-05 01:04:28,943 - app.services.memory_service - WARNING - Redis unavailable, using in-memory fallback: Timeout connecting to server
+2026-08-05 01:04:28,944 - app.services.stt_service - INFO - STT Service initialized with Groq Whisper: whisper-large-v3-turbo
+2026-08-05 01:04:28,945 - app.services.tts_service - INFO - TTS initialized: canopylabs/orpheus-v1-english (voice: autumn)
+2026-08-05 01:04:28,945 - app.services.rag_service - INFO - Initializing RAG service
+2026-08-05 01:04:29,008 - app - INFO - All services initialized successfully.
+2026-08-05 01:04:29,041 - werkzeug - WARNING -  * Debugger is active!
+2026-08-05 01:04:29,056 - werkzeug - INFO -  * Debugger PIN: 160-399-416
+2026-08-05 01:04:39,567 - werkzeug - INFO -  * Detected change in 'D:\\LLM_Agri_Bot-main\\LLM_Agri_Bot-main\\app\\services\\rag_service.py', reloading
+2026-08-05 01:04:40,346 - werkzeug - INFO -  * Restarting with stat
+2026-08-05 01:04:48,186 - app.services.llm_service - INFO - LLM Service initialized (model: openai/gpt-oss-120b)
+2026-08-05 01:05:13,584 - app.services.memory_service - WARNING - Redis unavailable, using in-memory fallback: Timeout connecting to server
+2026-08-05 01:05:13,589 - app.services.stt_service - INFO - STT Service initialized with Groq Whisper: whisper-large-v3-turbo
+2026-08-05 01:05:13,591 - app.services.tts_service - INFO - TTS initialized: canopylabs/orpheus-v1-english (voice: autumn)
+2026-08-05 01:05:13,592 - app.services.rag_service - INFO - Initializing RAG service
+2026-08-05 01:05:13,602 - app - INFO - All services initialized successfully.
+2026-08-05 01:05:13,715 - werkzeug - WARNING -  * Debugger is active!
+2026-08-05 01:05:13,740 - werkzeug - INFO -  * Debugger PIN: 160-399-416
+2026-08-05 01:07:29,694 - werkzeug - INFO - 192.168.1.105 - - [05/Aug/2026 01:07:29] "GET / HTTP/1.1" 200 -
+2026-08-05 01:07:29,974 - werkzeug - INFO - 192.168.1.105 - - [05/Aug/2026 01:07:29] "[36mGET /static/css/style.css HTTP/1.1[0m" 304 -
+2026-08-05 01:07:30,270 - werkzeug - INFO - 192.168.1.105 - - [05/Aug/2026 01:07:30] "GET /static/js/main.js HTTP/1.1" 200 -
+2026-08-05 01:07:33,312 - app.services.rag_service - INFO - No RAG chunks retrieved for query using active document UNIT-1_1.pdf; falling back to general LLM.
+2026-08-05 01:07:33,313 - app.services.llm_service - DEBUG - LLM call [session: 3a4da19b-fcdb-403d-a861-4a747c746da4], messages=2
+2026-08-05 01:07:35,632 - groq._base_client - INFO - Retrying request to /openai/v1/chat/completions in 0.496366 seconds
+2026-08-05 01:07:38,149 - groq._base_client - INFO - Retrying request to /openai/v1/chat/completions in 0.769469 seconds
+2026-08-05 01:07:40,940 - app.services.llm_service - ERROR - LLM generation failed [session: 3a4da19b-fcdb-403d-a861-4a747c746da4]: Connection error.
+2026-08-05 01:07:43,010 - app.services.tts_service - ERROR - TTS failed: HTTPSConnectionPool(host='api.groq.com', port=443): Max retries exceeded with url: /openai/v1/audio/speech (Caused by ProxyError('Unable to connect to proxy', NewConnectionError("HTTPSConnection(host='127.0.0.1', port=9): Failed to establish a new connection: [WinError 10061] No connection could be made because the target machine actively refused it")))
+2026-08-05 01:07:43,013 - werkzeug - INFO - 192.168.1.105 - - [05/Aug/2026 01:07:43] "POST /chat HTTP/1.1" 200 -
+2026-08-05 01:07:49,919 - app.services.rag_service - INFO - No RAG chunks retrieved for query using active document UNIT-1_1.pdf; falling back to general LLM.
+2026-08-05 01:07:49,920 - app.services.llm_service - DEBUG - LLM call [session: 3a4da19b-fcdb-403d-a861-4a747c746da4], messages=4
+2026-08-05 01:07:51,938 - groq._base_client - INFO - Retrying request to /openai/v1/chat/completions in 0.410788 seconds
+2026-08-05 01:07:54,356 - groq._base_client - INFO - Retrying request to /openai/v1/chat/completions in 0.828720 seconds
+2026-08-05 01:07:57,204 - app.services.llm_service - ERROR - LLM generation failed [session: 3a4da19b-fcdb-403d-a861-4a747c746da4]: Connection error.
+2026-08-05 01:07:59,230 - app.services.tts_service - ERROR - TTS failed: HTTPSConnectionPool(host='api.groq.com', port=443): Max retries exceeded with url: /openai/v1/audio/speech (Caused by ProxyError('Unable to connect to proxy', NewConnectionError("HTTPSConnection(host='127.0.0.1', port=9): Failed to establish a new connection: [WinError 10061] No connection could be made because the target machine actively refused it")))
+2026-08-05 01:07:59,232 - werkzeug - INFO - 192.168.1.105 - - [05/Aug/2026 01:07:59] "POST /chat HTTP/1.1" 200 -
+2026-08-05 01:08:02,707 - werkzeug - INFO - 192.168.1.105 - - [05/Aug/2026 01:08:02] "GET / HTTP/1.1" 200 -
+2026-08-05 01:08:02,769 - werkzeug - INFO - 192.168.1.105 - - [05/Aug/2026 01:08:02] "[36mGET /static/css/style.css HTTP/1.1[0m" 304 -
+2026-08-05 01:08:02,776 - werkzeug - INFO - 192.168.1.105 - - [05/Aug/2026 01:08:02] "[36mGET /static/js/main.js HTTP/1.1[0m" 304 -
+2026-08-05 01:08:03,159 - werkzeug - INFO - 192.168.1.105 - - [05/Aug/2026 01:08:03] "[36mGET /favicon.ico HTTP/1.1[0m" 304 -
+2026-08-05 01:08:06,282 - app.services.rag_service - INFO - No RAG chunks retrieved for query using active document UNIT-1_1.pdf; falling back to general LLM.
+2026-08-05 01:08:06,283 - app.services.llm_service - DEBUG - LLM call [session: 3a4da19b-fcdb-403d-a861-4a747c746da4], messages=6
+2026-08-05 01:08:08,323 - groq._base_client - INFO - Retrying request to /openai/v1/chat/completions in 0.475439 seconds
+2026-08-05 01:08:10,815 - groq._base_client - INFO - Retrying request to /openai/v1/chat/completions in 0.770936 seconds
+2026-08-05 01:08:13,618 - app.services.llm_service - ERROR - LLM generation failed [session: 3a4da19b-fcdb-403d-a861-4a747c746da4]: Connection error.
+2026-08-05 01:08:15,653 - app.services.tts_service - ERROR - TTS failed: HTTPSConnectionPool(host='api.groq.com', port=443): Max retries exceeded with url: /openai/v1/audio/speech (Caused by ProxyError('Unable to connect to proxy', NewConnectionError("HTTPSConnection(host='127.0.0.1', port=9): Failed to establish a new connection: [WinError 10061] No connection could be made because the target machine actively refused it")))
+2026-08-05 01:08:15,655 - werkzeug - INFO - 192.168.1.105 - - [05/Aug/2026 01:08:15] "POST /chat HTTP/1.1" 200 -

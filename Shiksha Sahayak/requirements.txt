@@ -1,0 +1,22 @@
+
+flask>=3.1.3
+python-dotenv>=1.0.1
+
+# LLM (Groq SDK)
+groq>=0.30.0
+
+# Redis (conversation memory)
+redis>=5.2.0
+
+# HTTP / API
+requests>=2.32.0
+
+# RAG / PDF ingestion
+PyPDF2>=3.0.1
+langchain-community>=0.4.0
+langchain-core>=1.0.0
+langchain-text-splitters>=1.0.0
+scikit-learn>=1.4.0
+
+# Production server
+gunicorn>=22.0.0

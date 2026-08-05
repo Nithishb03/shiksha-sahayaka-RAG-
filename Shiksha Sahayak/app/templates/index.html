@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Shiksha Sahayak</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css" crossorigin="anonymous" referrerpolicy="no-referrer">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+  </head>
+  <body>
+    <div class="app-shell">
+      <header class="app-header">
+        <div class="brand">
+          <div class="brand-icon" aria-hidden="true">
+            <i class="fa-solid fa-sparkles"></i>
+          </div>
+          <div>
+            <h1>Shiksha <span>Sahayak</span></h1>
+            <p>AI study companion</p>
+          </div>
+        </div>
+        <div class="header-actions">
+          <span class="online-status"><i></i> Online</span>
+          <button id="clearBtn" class="icon-button" type="button" title="Clear chat" aria-label="Clear chat">
+            <i class="fa-solid fa-rotate-left"></i>
+          </button>
+        </div>
+      </header>
+
+      <main id="conversation" class="conversation" aria-live="polite">
+        <section id="welcome" class="welcome">
+          <div class="welcome-mark"><i class="fa-solid fa-wand-magic-sparkles"></i></div>
+          <p class="eyebrow">YOUR PERSONAL STUDY SPACE</p>
+          <h2>Explore your notes with AI.</h2>
+          <p>Ask questions, understand diagrams, and turn your study material into clear answers.</p>
+          <div class="quick-actions" aria-label="Quick actions">
+            <button class="quick-action" type="button" data-action="upload"><i class="fa-regular fa-file-pdf"></i><span>Upload notes</span></button>
+            <button class="quick-action" type="button" data-action="image"><i class="fa-regular fa-image"></i><span>Analyze image</span></button>
+          </div>
+        </section>
+      </main>
+
+      <footer class="composer-wrap">
+        <div id="fileStatus" class="file-status" hidden></div>
+        <form id="chatForm" class="composer" autocomplete="off">
+          <input id="fileInput" type="file" accept="application/pdf,image/*" hidden>
+          <button id="attachBtn" class="tool-button" type="button" title="Upload PDF notes or image" aria-label="Upload PDF notes or image">
+            <i class="fa-solid fa-paperclip"></i>
+          </button>
+          <textarea id="messageInput" rows="1" placeholder="Ask a question about your notes..." aria-label="Message"></textarea>
+          <button id="sendBtn" class="send-button" type="submit" title="Send" aria-label="Send">
+            <i class="fa-solid fa-paper-plane"></i>
+          </button>
+        </form>
+      </footer>
+    </div>
+
+    <script src="{{ url_for('static', filename='js/main.js') }}" defer></script>
+  </body>
+</html>
