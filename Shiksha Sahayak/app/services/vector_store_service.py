@@ -27,6 +27,19 @@ class LocalVectorDB:
         self.document_name = document_name
 
     def similarity_search(self, query: str, k: int = 3, min_score: float = 0.05):
+        """Performs a similarity search over the documents in the LocalVectorDB instance by comparing the TF-IDF vector of a query against the document matrix.
+
+        Parameters:
+        - query (str): The search string to compare against the stored documents.
+        - k (int, optional): The maximum number of top matching documents to return. Defaults to 3.
+        - min_score (float, optional): The minimum cosine similarity score threshold required for a document to be included. Defaults to 0.05.
+
+        Returns:
+        - list: A list of SimpleNamespace objects for documents meeting the threshold, ordered by descending similarity score. Each object contains page_content and metadata updated with the similarity score. Returns an empty list if there are no stored documents or if no document scores exceed min_score.
+
+        Side Effects:
+        - None.
+        """
         if not self.documents:
             return []
 
