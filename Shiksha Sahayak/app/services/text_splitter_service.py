@@ -19,6 +19,20 @@ class TextSplitterService:
         chunk_size: int = None,
         chunk_overlap: int = None,
     ) -> List[Document]:
+        """Splits a collection of documents into smaller chunked Document objects for TextSplitterService.
+
+        Parameters:
+        - documents (List[Document]): The list of documents to be split. If empty, the method returns an empty list immediately.
+        - chunk_size (int, optional): The target character length of each chunk. Defaults to the DEFAULT_CHUNK_SIZE environment variable or 1000 if not provided.
+        - chunk_overlap (int, optional): The number of characters to overlap between adjacent chunks. Defaults to the DEFAULT_CHUNK_OVERLAP environment variable or 200 if not provided.
+
+        Returns:
+        - List[Document]: A list of chunked Document instances produced by RecursiveCharacterTextSplitter, or an empty list if no input documents were provided.
+
+        Side Effects:
+        - Reads the DEFAULT_CHUNK_SIZE and DEFAULT_CHUNK_OVERLAP environment variables.
+        - Writes warning and informational messages to the logger.
+        """
         if not documents:
             logger.warning("No documents provided for splitting.")
             return []
