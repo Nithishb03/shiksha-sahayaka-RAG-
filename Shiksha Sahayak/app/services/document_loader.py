@@ -12,6 +12,18 @@ class DocumentLoaderService:
 
     @staticmethod
     def load_single_pdf(path: str):
+        """Loads and extracts text from a single PDF file for the DocumentLoaderService.
+
+        Parameters:
+        - path (str): The path to the PDF file to load.
+
+        Returns:
+        - list: A list of SimpleNamespace objects, each containing `page_content` with the extracted text (or empty string if extraction fails) and `metadata` with the source path and page number.
+
+        Raises:
+        - FileNotFoundError: If the specified file at `path` does not exist.
+        - ImportError: If PyPDF2 cannot be imported.
+        """
         if not os.path.exists(path):
             raise FileNotFoundError(f"PDF file not found: {path}")
 
