@@ -1,5 +1,8 @@
 """Offline tests for the production smoke-test client."""
 import unittest
+from io import BytesIO
+
+from PyPDF2 import PdfReader
 
 from scripts.smoke_test import SmokeTestError, make_test_pdf, run_smoke
 
@@ -9,6 +12,9 @@ class SmokeTestClientTests(unittest.TestCase):
         pdf = make_test_pdf()
         self.assertTrue(pdf.startswith(b"%PDF-1.4"))
         self.assertIn(b"%%EOF", pdf)
+        reader = PdfReader(BytesIO(pdf))
+        self.assertEqual(len(reader.pages), 1)
+        self.assertIn("smoke test evidence", reader.pages[0].extract_text().lower())
 
     def test_smoke_checks_successful_http_contract(self):
         calls = []
