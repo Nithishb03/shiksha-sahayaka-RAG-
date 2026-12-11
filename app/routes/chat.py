@@ -163,7 +163,8 @@ def chat():
                 image_b64 = base64.b64encode(image_data).decode('utf-8')
                 mime_type = _get_mime_type(image_file.filename)
 
-                # Image analysis is independent of document-grounded text chat.\n                llm_result = llm_service.generate_with_image(
+                # Image analysis is independent of document-grounded text chat.
+                llm_result = llm_service.generate_with_image(
                     user_query=text,
                     image_base64=image_b64,
                     image_mime=mime_type,
