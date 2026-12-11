@@ -1,5 +1,6 @@
 """Shared offline Flask test fixtures."""
 import pytest
+from types import SimpleNamespace
 
 
 class FakeMemory:
@@ -31,15 +32,15 @@ class FakeSTT:
 def app(tmp_path):
     from app import create_app
 
-    config = {
-        "TESTING": True,
-        "SECRET_KEY": "test-secret-key",
-        "INGEST_API_KEY": "test-ingest-key",
-        "UPLOAD_FOLDER": str(tmp_path / "uploads"),
-        "AUDIO_FOLDER": str(tmp_path / "audio"),
-        "MAX_CONTENT_LENGTH": 10 * 1024 * 1024,
-        "SESSION_COOKIE_SECURE": False,
-    }
+    config = SimpleNamespace(
+        TESTING=True,
+        SECRET_KEY="test-secret-key",
+        INGEST_API_KEY="test-ingest-key",
+        UPLOAD_FOLDER=str(tmp_path / "uploads"),
+        AUDIO_FOLDER=str(tmp_path / "audio"),
+        MAX_CONTENT_LENGTH=10 * 1024 * 1024,
+        SESSION_COOKIE_SECURE=False,
+    )
     application = create_app(config)
     application.memory_service = FakeMemory()
     application.stt_service = FakeSTT()
