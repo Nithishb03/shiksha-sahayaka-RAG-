@@ -20,3 +20,7 @@ htmlcov/
 .idea/
 .DS_Store
 Thumbs.db
+
+# Generated offline evaluation reports
+evals/latest_report.json
+evals/latest_report.md
