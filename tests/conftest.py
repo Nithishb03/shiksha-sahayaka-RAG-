@@ -34,8 +34,13 @@ def app(tmp_path):
 
     config = SimpleNamespace(
         TESTING=True,
+        FLASK_ENV="testing",
         SECRET_KEY="test-secret-key",
         INGEST_API_KEY="test-ingest-key",
+        GROQ_API_KEY="test-groq-key",
+        QDRANT_URL="https://qdrant.test",
+        QDRANT_API_KEY="test-qdrant-key",
+        REDIS_URL="redis://localhost:6379",
         UPLOAD_FOLDER=str(tmp_path / "uploads"),
         AUDIO_FOLDER=str(tmp_path / "audio"),
         MAX_CONTENT_LENGTH=10 * 1024 * 1024,
