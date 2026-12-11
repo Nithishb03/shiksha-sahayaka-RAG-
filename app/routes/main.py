@@ -124,7 +124,7 @@ def debug_status():
     """Return a small JSON summary of service availability for debugging.
 
     Useful to verify whether RAG and LLM services initialized and whether
-    a vector DB exists on disk.
+    the Qdrant collection is reachable.
     """
     from flask import jsonify, current_app
     status = {
@@ -133,9 +133,12 @@ def debug_status():
         'rag_db_loaded': False,
         'active_document': None,
         'redis_connected': bool(getattr(current_app, 'memory_service', None) and current_app.memory_service.health_check()),
+        'qdrant_connected': False,
     }
     rag = getattr(current_app, 'rag_service', None)
     if rag:
+        qdrant = getattr(rag, 'vector_service', None)
+        status['qdrant_connected'] = bool(qdrant and qdrant.health_check())
         try:
             status['rag_db_loaded'] = bool(getattr(rag, 'vector_db', None))
             status['active_document'] = getattr(rag, 'active_document_name', None)

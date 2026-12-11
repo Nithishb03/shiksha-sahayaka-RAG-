@@ -258,10 +258,7 @@ def admin_logout():
 @chat_bp.route('/ingest', methods=['POST'])
 @require_ingest_auth
 def ingest_documents():
-    """Accept a PDF upload, load pages, and save vectors to ChromaDB.
-
-    Expects multipart form with 'file' field containing a PDF.
-    """
+    """Ingest a PDF into Qdrant Cloud with deterministic chunk IDs."""
     if 'file' not in request.files:
         return jsonify({'error': 'No file provided.'}), 400
     uploaded = request.files['file']
@@ -269,49 +266,61 @@ def ingest_documents():
         return jsonify({'error': 'Empty filename.'}), 400
     if not is_allowed_file(uploaded.filename):
         return jsonify({'error': 'Only PDF files are allowed.'}), 400
+
     try:
         with temporary_upload(uploaded) as (upload_path, filename):
             from app.services.document_loader import DocumentLoaderService
             from app.services.text_splitter_service import TextSplitterService
-            from app.services.vector_store_service import VectorStoreService
-            docs = DocumentLoaderService.load_single_pdf(upload_path, source_name=filename)
-            chunks = TextSplitterService.chunk_documents(docs)
-            vector_db = VectorStoreService().create_and_save_db(chunks, document_name=filename)
-            if vector_db is None:
-                return jsonify({'error': 'No readable text was found in this PDF. Scanned PDFs require OCR.'}), 400
+            from app.services.vector_store_service import QdrantVectorStoreService
+
+            pages = DocumentLoaderService.load_single_pdf(
+                upload_path, source_name=filename
+            )
+            chunks = TextSplitterService.chunk_documents(pages)
+            if not chunks:
+                return jsonify({
+                    'error': 'No readable text was found in this PDF. Scanned PDFs require OCR.'
+                }), 400
+
+            vector_store = QdrantVectorStoreService()
+            vector_store.create_and_save_db(chunks, document_name=filename)
             rag_service = getattr(current_app, 'rag_service', None)
             if rag_service:
-                rag_service.update_vector_db(vector_db)
+                rag_service.update_vector_db(vector_store)
             else:
-                try:
-                    from app.services.rag_service import RAGService
-                    current_app.rag_service = RAGService(vector_db=vector_db)
-                except Exception:
-                    current_app.logger.exception('RAG refresh failed after ingest')
+                from app.services.rag_service import RAGService
+                current_app.rag_service = RAGService(vector_db=vector_store)
+
             current_app.memory_service.clear_conversation(_get_session_id())
-            return jsonify({'status': 'ok', 'count': len(chunks), 'document': filename})
+            return jsonify({
+                'status': 'ok',
+                'count': len(chunks),
+                'document': filename,
+                'doc_id': chunks[0].metadata['doc_id'],
+            })
     except ValueError as exc:
         return jsonify({'error': str(exc)}), 400
     except Exception:
-        current_app.logger.exception('Ingest failed')
-        return jsonify({'error': 'Document ingestion failed.'}), 500
+        current_app.logger.exception('Qdrant document ingestion failed')
+        return jsonify({
+            'error': 'Document ingestion failed. Check Qdrant configuration and Cloud Inference.'
+        }), 500
 
 
 @chat_bp.route('/health', methods=['GET'])
 def health_check():
-    """Health check endpoint for monitoring.
-
-    Returns:
-        JSON with service health status.
-    """
-    memory_service = current_app.memory_service
-    memory_healthy = memory_service.health_check()
-
+    """Report live Qdrant and Redis dependency status."""
+    memory_healthy = current_app.memory_service.health_check()
+    rag_service = getattr(current_app, 'rag_service', None)
+    qdrant_service = getattr(rag_service, 'vector_service', None)
+    qdrant_healthy = bool(qdrant_service and qdrant_service.health_check())
+    healthy = memory_healthy and qdrant_healthy
     return jsonify({
-        'status': 'healthy' if memory_healthy else 'degraded',
+        'status': 'healthy' if healthy else 'degraded',
         'redis': 'connected' if memory_healthy else 'disconnected',
+        'qdrant': 'connected' if qdrant_healthy else 'disconnected',
         'timestamp': datetime.utcnow().isoformat(),
-    })
+    }), (200 if healthy else 503)
 
 
 # --------------------------------------------------------------------------- #
