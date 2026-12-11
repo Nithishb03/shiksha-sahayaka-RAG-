@@ -44,7 +44,9 @@ class RAGService:
             source_text = str(chunk.get("text") or "")
             # PDF extraction may insert line breaks or repeated spaces inside a sentence.
             # Compare normalized whitespace while preserving the model's readable quote.
-            normalize = lambda value: " ".join(value.split())
+            def normalize(value):
+                return " ".join(value.split())
+
             if not quote or normalize(quote) not in normalize(source_text):
                 continue
             try:
