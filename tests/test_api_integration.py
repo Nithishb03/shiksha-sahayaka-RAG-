@@ -159,3 +159,12 @@ def test_ingest_failure_also_cleans_temp_file(client, app, monkeypatch):
     assert response.status_code == 500
     from pathlib import Path
     assert list(Path(app.config["UPLOAD_FOLDER"]).iterdir()) == []
+
+
+def test_health_is_degraded_when_required_config_is_missing(client, app):
+    store = Store([], healthy=True)
+    app.rag_service = SimpleNamespace(vector_service=store)
+    app.config["GROQ_API_KEY"] = ""
+    response = client.get("/health")
+    assert response.status_code == 503
+    assert response.get_json()["configuration"] == "incomplete"
