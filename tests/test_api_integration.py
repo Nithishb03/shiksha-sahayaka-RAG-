@@ -7,7 +7,6 @@ import pytest
 
 from app.schemas.answer import Citation, RAGAnswer
 from app.services.rag_service import RAGService
-from tests.conftest import FakeMemory
 
 
 class Store:
