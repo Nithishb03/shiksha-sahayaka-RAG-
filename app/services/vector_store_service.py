@@ -1,138 +1,175 @@
-"""Local vector-store helpers for uploaded notes.
-
-This uses TF-IDF retrieval so PDF search works without downloading embedding
-models from Hugging Face during app startup.
-"""
-
+"""Qdrant Cloud hybrid vector store using server-side inference only."""
 import logging
-import os
-import pickle
-from pathlib import Path
-from types import SimpleNamespace
+import uuid
 from typing import List
 
-from sklearn.feature_extraction.text import TfidfVectorizer
-from sklearn.metrics.pairwise import cosine_similarity
+from qdrant_client import QdrantClient, models
+
+from app.config import AppConfig
 
 logger = logging.getLogger(__name__)
 
 
-class LocalVectorDB:
-    """Small persisted vector database with a Chroma-like search method."""
+class QdrantVectorStoreService:
+    """Dense semantic + sparse BM25 retrieval fused with Reciprocal Rank Fusion."""
 
-    def __init__(self, documents, vectorizer, matrix, document_name=None):
-        self.documents = documents
-        self.vectorizer = vectorizer
-        self.matrix = matrix
-        self.document_name = document_name
-
-    def similarity_search(self, query: str, k: int = 3, min_score: float = 0.05):
-        """Performs a similarity search over the documents in the LocalVectorDB instance by comparing the TF-IDF vector of a query against the document matrix.
-
-        Parameters:
-        - query (str): The search string to compare against the stored documents.
-        - k (int, optional): The maximum number of top matching documents to return. Defaults to 3.
-        - min_score (float, optional): The minimum cosine similarity score threshold required for a document to be included. Defaults to 0.05.
-
-        Returns:
-        - list: A list of SimpleNamespace objects for documents meeting the threshold, ordered by descending similarity score. Each object contains page_content and metadata updated with the similarity score. Returns an empty list if there are no stored documents or if no document scores exceed min_score.
-
-        Side Effects:
-        - None.
-        """
-        if not self.documents:
-            return []
-
-        query_vector = self.vectorizer.transform([query])
-        scores = cosine_similarity(query_vector, self.matrix).ravel()
-        ranked_indexes = scores.argsort()[::-1][:k]
-
-        results = []
-        for index in ranked_indexes:
-            if scores[index] <= min_score:
-                continue
-            doc = self.documents[index]
-            results.append(
-                SimpleNamespace(
-                    page_content=doc["page_content"],
-                    metadata={**doc.get("metadata", {}), "score": float(scores[index])},
-                )
+    def __init__(self, client=None):
+        self.config = AppConfig
+        self.document_name = None
+        self.client = client
+        if self.client is None and self.config.QDRANT_URL and self.config.QDRANT_API_KEY:
+            self.client = QdrantClient(
+                url=self.config.QDRANT_URL,
+                api_key=self.config.QDRANT_API_KEY,
+                cloud_inference=True,
+                timeout=30,
             )
-        return results
 
+    @property
+    def configured(self):
+        return self.client is not None
 
-class VectorStoreService:
-    """Converts document chunks into local TF-IDF vectors and stores them."""
+    def _ensure_collection(self, collection_name=None):
+        if not self.client:
+            raise RuntimeError("Qdrant is not configured. Set QDRANT_URL and QDRANT_API_KEY.")
+        name = collection_name or self.config.QDRANT_COLLECTION
+        if not self.client.collection_exists(name):
+            self.client.create_collection(
+                collection_name=name,
+                vectors_config={
+                    "dense": models.VectorParams(
+                        size=384,
+                        distance=models.Distance.COSINE,
+                    )
+                },
+                sparse_vectors_config={
+                    "bm25": models.SparseVectorParams(
+                        modifier=models.Modifier.IDF
+                    )
+                },
+            )
 
-    def __init__(self):
-        self.persist_directory = os.getenv("CHROMA_PERSIST_DIRECTORY", "./chroma_db")
-        self.store_path = Path(self.persist_directory) / "tfidf_store.pkl"
-
-    def clear_store(self) -> None:
-        """Remove the persisted store so stale document context cannot be reused."""
-        if self.store_path.exists():
-            self.store_path.unlink()
+    def health_check(self) -> bool:
+        """Verify live Qdrant connectivity without exposing connection details."""
+        if not self.client:
+            return False
+        try:
+            self.client.get_collections()
+            return True
+        except Exception as exc:
+            logger.warning("Qdrant health check failed (%s)", type(exc).__name__)
+            return False
 
     def create_and_save_db(
         self,
         chunks: List,
-        collection_name: str = "shiksha_notes",
+        collection_name: str = None,
         document_name: str = None,
     ):
-        """Vectorize chunks and persist them to disk."""
         if not chunks:
-            self.clear_store()
-            logger.warning("No chunks provided to vectorize.")
-            return None
-
-        documents = [
-            {
-                "page_content": getattr(chunk, "page_content", ""),
-                "metadata": getattr(chunk, "metadata", {}),
+            raise ValueError("No readable text chunks were supplied.")
+        collection = collection_name or self.config.QDRANT_COLLECTION
+        self._ensure_collection(collection)
+        points = []
+        for chunk in chunks:
+            text = getattr(chunk, "page_content", "") or ""
+            if not text.strip():
+                continue
+            metadata = dict(getattr(chunk, "metadata", {}) or {})
+            chunk_id = metadata.get("chunk_id")
+            if not chunk_id:
+                raise ValueError("Every chunk must have a deterministic chunk_id.")
+            point_id = str(uuid.uuid5(uuid.NAMESPACE_URL, chunk_id))
+            payload = {
+                "text": text,
+                "doc_id": metadata["doc_id"],
+                "chunk_id": chunk_id,
+                "source_name": metadata.get("source_name", document_name or "uploaded.pdf"),
+                "page_number": int(metadata["page_number"]),
+                "doc_version": metadata.get("doc_version", metadata["doc_id"]),
             }
-            for chunk in chunks
-            if getattr(chunk, "page_content", "").strip()
-        ]
-        if not documents:
-            self.clear_store()
-            logger.warning("No text found in uploaded document.")
-            return None
-
-        self.clear_store()
-        texts = [doc["page_content"] for doc in documents]
-        vectorizer = TfidfVectorizer(stop_words="english", ngram_range=(1, 2))
-        matrix = vectorizer.fit_transform(texts)
-        vector_db = LocalVectorDB(documents, vectorizer, matrix, document_name)
-
-        Path(self.persist_directory).mkdir(parents=True, exist_ok=True)
-        with self.store_path.open("wb") as store_file:
-            pickle.dump(
-                {
-                    "documents": documents,
-                    "vectorizer": vectorizer,
-                    "matrix": matrix,
-                    "collection_name": collection_name,
-                    "document_name": document_name,
-                },
-                store_file,
+            points.append(
+                models.PointStruct(
+                    id=point_id,
+                    vector={
+                        "dense": models.Document(
+                            text=text, model=self.config.QDRANT_DENSE_MODEL
+                        ),
+                        "bm25": models.Document(
+                            text=text, model=self.config.QDRANT_SPARSE_MODEL
+                        ),
+                    },
+                    payload=payload,
+                )
             )
 
-        logger.info("Saved %d chunks to local vector store.", len(documents))
-        logger.info("Active document set to %s", document_name)
-        return vector_db
+        if not points:
+            raise ValueError("No readable text was found in this PDF.")
+        for start in range(0, len(points), 32):
+            self.client.upsert(
+                collection_name=collection,
+                points=points[start : start + 32],
+                wait=True,
+            )
+        self.document_name = document_name
+        logger.info("Upserted %d deterministic chunks to Qdrant", len(points))
+        return self
 
-    def load_existing_db(self, collection_name: str = "shiksha_notes"):
-        """Load an existing local vector database, if one has been created."""
-        if not self.store_path.exists():
-            logger.info("No existing local vector store found yet.")
+    def load_existing_db(self, collection_name: str = None):
+        if not self.client:
+            return None
+        try:
+            self._ensure_collection(collection_name)
+            return self
+        except Exception as exc:
+            logger.warning("Qdrant collection unavailable (%s)", type(exc).__name__)
             return None
 
-        with self.store_path.open("rb") as store_file:
-            data = pickle.load(store_file)
-
-        return LocalVectorDB(
-            data["documents"],
-            data["vectorizer"],
-            data["matrix"],
-            data.get("document_name"),
+    def similarity_search(self, query: str, k: int = 3, min_score: float = 0.0):
+        if not self.client or not query or not query.strip():
+            return []
+        self._ensure_collection()
+        result = self.client.query_points(
+            collection_name=self.config.QDRANT_COLLECTION,
+            prefetch=[
+                models.Prefetch(
+                    query=models.Document(
+                        text=query, model=self.config.QDRANT_DENSE_MODEL
+                    ),
+                    using="dense",
+                    limit=max(k * 3, 10),
+                ),
+                models.Prefetch(
+                    query=models.Document(
+                        text=query, model=self.config.QDRANT_SPARSE_MODEL
+                    ),
+                    using="bm25",
+                    limit=max(k * 3, 10),
+                ),
+            ],
+            query=models.FusionQuery(fusion=models.Fusion.RRF),
+            limit=k,
+            with_payload=True,
         )
+        matches = []
+        for point in result.points:
+            payload = point.payload or {}
+            score = float(point.score or 0.0)
+            if score < min_score:
+                continue
+            matches.append(
+                {
+                    "chunk_id": payload.get("chunk_id"),
+                    "text": payload.get("text", ""),
+                    "score": score,
+                    "source_name": payload.get("source_name"),
+                    "page_number": payload.get("page_number"),
+                    "doc_id": payload.get("doc_id"),
+                    "doc_version": payload.get("doc_version"),
+                }
+            )
+        return matches
+
+
+# Keep the old import name working for any external callers during migration.
+VectorStoreService = QdrantVectorStoreService

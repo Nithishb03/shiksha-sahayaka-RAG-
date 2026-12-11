@@ -13,6 +13,9 @@ def create_app(config_object: Any = None) -> Flask:
     app = Flask(__name__, static_folder="static", static_url_path="/static", template_folder="templates")
     app.config.from_object(AppConfig if config_object is None else config_object)
     AppConfig.validate(app.config)
+    # Flask uses its signed cookie session; Redis is reserved for conversation memory.
+    app.config["SESSION_COOKIE_HTTPONLY"] = True
+    app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
     os.makedirs(app.config["UPLOAD_FOLDER"], exist_ok=True)
     os.makedirs(app.config["AUDIO_FOLDER"], exist_ok=True)
     logging.basicConfig(level=getattr(logging, app.config.get("LOG_LEVEL", "INFO")), format="%(asctime)s - %(name)s - %(levelname)s - %(message)s")

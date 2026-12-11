@@ -1,46 +1,41 @@
+"""PDF extraction that preserves stable document and page metadata."""
+import hashlib
 import os
-from types import SimpleNamespace
+
+from langchain_core.documents import Document
+from werkzeug.utils import secure_filename
 
 
 class DocumentLoaderService:
-    """Minimal document loader service used by tests.
-
-    This implementation attempts to use PyPDF2 to extract text from PDF pages
-    and returns a list of simple objects with `page_content` and `metadata`.
-    If PyPDF2 is not installed, it raises an ImportError with instructions.
-    """
+    """Extract PDF pages and attach content-derived document identifiers."""
 
     @staticmethod
-    def load_single_pdf(path: str):
-        """Loads and extracts text from a single PDF file for the DocumentLoaderService.
-
-        Parameters:
-        - path (str): The path to the PDF file to load.
-
-        Returns:
-        - list: A list of SimpleNamespace objects, each containing `page_content` with the extracted text (or empty string if extraction fails) and `metadata` with the source path and page number.
-
-        Raises:
-        - FileNotFoundError: If the specified file at `path` does not exist.
-        - ImportError: If PyPDF2 cannot be imported.
-        """
-        if not os.path.exists(path):
+    def load_single_pdf(path: str, source_name: str = None):
+        if not os.path.isfile(path):
             raise FileNotFoundError(f"PDF file not found: {path}")
 
-        try:
-            from PyPDF2 import PdfReader
-        except Exception:
-            raise ImportError(
-                "PyPDF2 is required to load PDFs. Install with: pip install PyPDF2"
-            )
+        from PyPDF2 import PdfReader
 
+        with open(path, "rb") as pdf_file:
+            content_hash = hashlib.sha256(pdf_file.read()).hexdigest()
+
+        source_name = secure_filename(source_name or os.path.basename(path)) or "uploaded.pdf"
         reader = PdfReader(path)
-        docs = []
-        for i, page in enumerate(reader.pages):
+        documents = []
+        for page_index, page in enumerate(reader.pages, start=1):
             try:
                 text = page.extract_text() or ""
             except Exception:
                 text = ""
-            docs.append(SimpleNamespace(page_content=text, metadata={"source": path, "page": i}))
-
-        return docs
+            documents.append(
+                Document(
+                    page_content=text,
+                    metadata={
+                        "doc_id": content_hash,
+                        "doc_version": content_hash,
+                        "source_name": source_name,
+                        "page_number": page_index,
+                    },
+                )
+            )
+        return documents

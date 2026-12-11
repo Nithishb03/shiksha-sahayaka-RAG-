@@ -28,7 +28,9 @@ def index():
 def favicon():
     """Serve the favicon."""
     return send_from_directory(
-        'static/images', 'favicon.ico', mimetype='image/vnd.microsoft.icon'
+        os.path.join(current_app.static_folder, 'images'),
+        'favicon.ico',
+        mimetype='image/vnd.microsoft.icon',
     )
 
 

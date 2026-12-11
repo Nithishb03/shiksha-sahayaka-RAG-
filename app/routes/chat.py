@@ -274,7 +274,7 @@ def ingest_documents():
             from app.services.document_loader import DocumentLoaderService
             from app.services.text_splitter_service import TextSplitterService
             from app.services.vector_store_service import VectorStoreService
-            docs = DocumentLoaderService.load_single_pdf(upload_path)
+            docs = DocumentLoaderService.load_single_pdf(upload_path, source_name=filename)
             chunks = TextSplitterService.chunk_documents(docs)
             vector_db = VectorStoreService().create_and_save_db(chunks, document_name=filename)
             if vector_db is None:

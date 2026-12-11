@@ -1,7 +1,7 @@
-"""Document chunking helpers for RAG ingest."""
-
+"""Deterministic, page-aware text chunking for document ingestion."""
 import logging
 import os
+from collections import defaultdict
 from typing import List
 
 from langchain_core.documents import Document
@@ -11,7 +11,7 @@ logger = logging.getLogger(__name__)
 
 
 class TextSplitterService:
-    """Breaks uploaded documents into chunks for vector search."""
+    """Split pages while preserving source metadata and stable chunk IDs."""
 
     @staticmethod
     def chunk_documents(
@@ -19,41 +19,39 @@ class TextSplitterService:
         chunk_size: int = None,
         chunk_overlap: int = None,
     ) -> List[Document]:
-        """Splits a collection of documents into smaller chunked Document objects for TextSplitterService.
-
-        Parameters:
-        - documents (List[Document]): The list of documents to be split. If empty, the method returns an empty list immediately.
-        - chunk_size (int, optional): The target character length of each chunk. Defaults to the DEFAULT_CHUNK_SIZE environment variable or 1000 if not provided.
-        - chunk_overlap (int, optional): The number of characters to overlap between adjacent chunks. Defaults to the DEFAULT_CHUNK_OVERLAP environment variable or 200 if not provided.
-
-        Returns:
-        - List[Document]: A list of chunked Document instances produced by RecursiveCharacterTextSplitter, or an empty list if no input documents were provided.
-
-        Side Effects:
-        - Reads the DEFAULT_CHUNK_SIZE and DEFAULT_CHUNK_OVERLAP environment variables.
-        - Writes warning and informational messages to the logger.
-        """
         if not documents:
             logger.warning("No documents provided for splitting.")
             return []
 
-        final_chunk_size = chunk_size or int(os.getenv("DEFAULT_CHUNK_SIZE", 1000))
-        final_overlap = chunk_overlap or int(os.getenv("DEFAULT_CHUNK_OVERLAP", 200))
+        size = chunk_size or int(os.getenv("DEFAULT_CHUNK_SIZE", "1000"))
+        overlap = chunk_overlap or int(os.getenv("DEFAULT_CHUNK_OVERLAP", "200"))
+        if size <= 0 or overlap < 0 or overlap >= size:
+            raise ValueError("chunk_size must be positive and chunk_overlap must be smaller than chunk_size")
 
-        logger.info(
-            "Splitting %d pages (size=%d, overlap=%d)",
-            len(documents),
-            final_chunk_size,
-            final_overlap,
-        )
-
-        text_splitter = RecursiveCharacterTextSplitter(
-            chunk_size=final_chunk_size,
-            chunk_overlap=final_overlap,
+        splitter = RecursiveCharacterTextSplitter(
+            chunk_size=size,
+            chunk_overlap=overlap,
             length_function=len,
             is_separator_regex=False,
         )
+        split_docs = splitter.split_documents(documents)
+        page_indexes = defaultdict(int)
+        chunks = []
 
-        chunked_documents = text_splitter.split_documents(documents)
-        logger.info("Successfully split into %d chunks.", len(chunked_documents))
-        return chunked_documents
+        for chunk in split_docs:
+            metadata = dict(chunk.metadata or {})
+            page = int(metadata.get("page_number", metadata.get("page", 1)))
+            doc_id = metadata.get("doc_id")
+            if not doc_id:
+                raise ValueError("Document metadata is missing doc_id")
+            page_key = (doc_id, page)
+            index = page_indexes[page_key]
+            page_indexes[page_key] += 1
+            metadata["page_number"] = page
+            metadata["chunk_id"] = f"{doc_id}_p{page}_c{index}"
+            metadata["source_name"] = metadata.get("source_name", "uploaded.pdf")
+            metadata["doc_version"] = metadata.get("doc_version", doc_id)
+            chunks.append(Document(page_content=chunk.page_content, metadata=metadata))
+
+        logger.info("Split %d pages into %d stable chunks", len(documents), len(chunks))
+        return chunks

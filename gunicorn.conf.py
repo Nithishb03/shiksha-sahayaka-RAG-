@@ -1,13 +1,10 @@
-"""Gunicorn configuration for Render deployment."""
+"""Low-memory Gunicorn settings for small Render containers."""
 import os
 
-# Server socket
 bind = f"0.0.0.0:{os.getenv('PORT', '10000')}"
-workers = 2
+workers = 1
 worker_class = "sync"
 timeout = 120
-
-# Logging
 accesslog = "-"
 errorlog = "-"
 loglevel = "info"
