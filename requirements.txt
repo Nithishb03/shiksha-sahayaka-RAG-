@@ -6,6 +6,6 @@ requests==2.32.4
 PyPDF2==3.0.1
 langchain-core==1.0.0
 langchain-text-splitters==1.0.0
-qdrant-client==1.15.3
+qdrant-client==1.15.1
 pydantic==2.11.7
 gunicorn==23.0.0
