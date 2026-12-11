@@ -39,7 +39,7 @@ pip install -r requirements-dev.txt
 Run the complete offline test suite:
 
 ```bash
-pytest -v
+python -m pytest -v
 ```
 
 Run the repository's scoped Ruff checks:
