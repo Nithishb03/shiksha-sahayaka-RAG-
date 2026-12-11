@@ -49,6 +49,59 @@ def rate(numerator, denominator):
     return round(numerator / denominator, 4) if denominator else 1.0
 
 
+def run_live():
+    """Evaluate the configured Qdrant corpus with the configured Groq model."""
+    from app.config import AppConfig
+    from app.services.llm_service import LLMService
+
+    from app.services.rag_service import RAGService
+    rag = RAGService()
+    llm = LLMService()
+    if not rag.vector_db or not rag.vector_service.health_check():
+        raise SystemExit("Live evaluation requires a reachable Qdrant collection.")
+    if llm.client is None:
+        raise SystemExit("Live evaluation requires GROQ_API_KEY.")
+
+    cases = json.loads(DATASET.read_text(encoding="utf-8"))["cases"]
+    hits = valid = total = grounded_ok = refusals_ok = 0
+    answerable = [case for case in cases if case["answerable"]]
+    unanswerable = [case for case in cases if not case["answerable"]]
+    for case in cases:
+        raw = rag.vector_db.similarity_search(
+            query=case["question"], k=6,
+            min_score=AppConfig.RETRIEVAL_SCORE_THRESHOLD,
+        ) or []
+        retrieved_ids = {item.get("chunk_id") for item in raw if isinstance(item, dict)}
+        expected = set(case.get("expected_chunk_ids", []))
+        if case["answerable"] and expected.intersection(retrieved_ids):
+            hits += 1
+        answer, llm_result = rag.answer_query(case["question"], llm)
+        grounded_ok += int(answer.grounded == bool(case["answerable"]))
+        if not case["answerable"]:
+            refusals_ok += int(not answer.grounded and not answer.citations)
+        generated = getattr(getattr(llm_result, "rag_answer", None), "citations", []) or []
+        total += len(generated)
+        valid += len(answer.citations)
+
+    metrics = {
+        "retrieval_hit_rate": rate(hits, len(answerable)),
+        "citation_validity_rate": rate(valid, total),
+        "grounded_accuracy": rate(grounded_ok, len(cases)),
+        "refusal_accuracy": rate(refusals_ok, len(unanswerable)),
+    }
+    gates = {name: metrics[name] >= minimum for name, minimum in THRESHOLDS.items()}
+    report = {"mode": "live", "case_count": len(cases), "metrics": metrics,
+              "thresholds": THRESHOLDS, "quality_gates": gates,
+              "passed": all(gates.values())}
+    REPORT_JSON.write_text(json.dumps(report, indent=2) + "\\n", encoding="utf-8")
+    REPORT_MD.write_text("# Live RAG Evaluation\\n\\n" +
+        "\\n".join(f"- {name}: {value:.1%} (minimum {THRESHOLDS[name]:.1%})"
+                    for name, value in metrics.items()) +
+        f"\\n\\nOverall: {'PASS' if report['passed'] else 'FAIL'}\\n", encoding="utf-8")
+    print(json.dumps(report, indent=2))
+    return 0 if report["passed"] else 1
+
+
 def run_offline():
     cases = json.loads(DATASET.read_text(encoding="utf-8"))["cases"]
     hits = valid_citations = citation_total = grounded_correct = refusal_correct = 0
@@ -90,13 +143,13 @@ def run_offline():
     report = {"mode": "offline", "case_count": len(cases), "metrics": metrics,
               "thresholds": THRESHOLDS, "quality_gates": gates,
               "passed": all(gates.values()), "cases": details}
-    REPORT_JSON.write_text(json.dumps(report, indent=2) + "\\n", encoding="utf-8")
+    REPORT_JSON.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     lines = ["# Offline RAG Evaluation", "", f"Cases: {len(cases)}", "",
              "| Metric | Result | Minimum | Gate |", "|---|---:|---:|---|"]
     for name, value in metrics.items():
         lines.append(f"| {name} | {value:.1%} | {THRESHOLDS[name]:.1%} | {'PASS' if gates[name] else 'FAIL'} |")
     lines += ["", f"**Overall: {'PASS' if report['passed'] else 'FAIL'}**", ""]
-    REPORT_MD.write_text("\\n".join(lines), encoding="utf-8")
+    REPORT_MD.write_text("\n".join(lines), encoding="utf-8")
     print(json.dumps({"metrics": metrics, "quality_gates": gates,
                       "report": str(REPORT_JSON.relative_to(ROOT))}, indent=2))
     return 0 if report["passed"] else 1
@@ -104,5 +157,5 @@ def run_offline():
 
 if __name__ == "__main__":
     if os.getenv("RUN_LIVE_EVALS", "false").lower() == "true":
-        raise SystemExit("Live eval is not bundled: configure a separate real-corpus runner; no live calls are made by this offline harness.")
+        raise SystemExit(run_live())
     raise SystemExit(run_offline())
