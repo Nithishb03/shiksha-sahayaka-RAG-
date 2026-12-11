@@ -42,6 +42,6 @@ jobs:
       - name: Run Ruff
         run: ruff check app tests evals
       - name: Run automated tests
-        run: pytest -v
+        run: python -m pytest -v
       - name: Run offline RAG quality evaluation
         run: python evals/run_evaluation.py
