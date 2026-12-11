@@ -163,22 +163,7 @@ def chat():
                 image_b64 = base64.b64encode(image_data).decode('utf-8')
                 mime_type = _get_mime_type(image_file.filename)
 
-                # Generate vision response. If notes are indexed, add retrieved
-                # context to the image question so image chat can use RAG too.
-                rag_service = getattr(current_app, 'rag_service', None)
-                if rag_service:
-                    try:
-                        augmented_text = rag_service.get_answer(text)
-                        if augmented_text:
-                            text = (
-                                "Use the uploaded-notes context below when it "
-                                "helps answer this image question.\n\n"
-                                f"{augmented_text}"
-                            )
-                    except Exception:
-                        logger.exception("Image RAG lookup failed [%s]", session_id)
-
-                llm_result = llm_service.generate_with_image(
+                # Image analysis is independent of document-grounded text chat.\n                llm_result = llm_service.generate_with_image(
                     user_query=text,
                     image_base64=image_b64,
                     image_mime=mime_type,
@@ -334,77 +319,37 @@ def _process_text_query(
     memory_service,
     tts_service,
 ) -> Dict:
-    """Process a text query through the LLM pipeline.
-
-    Steps:
-        1. Retrieve conversation history from Redis.
-        2. Generate response using LangChain + LLM.
-        3. Save user and assistant messages to Redis.
-        4. Generate audio response via TTS.
-
-    Args:
-        session_id: Current user session.
-        user_text: The user's input text.
-        llm_service: LLM service instance.
-        memory_service: Memory service instance.
-        tts_service: TTS service instance.
-
-    Returns:
-        Dict with 'text' (response) and optionally 'voice' (audio file URL).
-    """
-    # 1. Get conversation history
-    history = memory_service.get_conversation_history(session_id)
-
-    # 2. Generate LLM response (with prompt caching)
-    # If a RAGService is attached to the app, use it to augment the prompt
+    """Answer text/voice questions only from verified retrieved evidence."""
     rag_service = getattr(current_app, 'rag_service', None)
     if rag_service:
-        try:
-            augmented_prompt = rag_service.get_answer(user_text)
-            if augmented_prompt:
-                # Pass the augmented prompt as the user query to the LLM
-                llm_result = llm_service.generate(
-                    user_query=augmented_prompt,
-                    conversation_history=history,
-                    session_id=session_id,
-                )
-            else:
-                llm_result = llm_service.generate(
-                    user_query=user_text,
-                    conversation_history=history,
-                    session_id=session_id,
-                )
-        except Exception:
-            # Fallback to direct generation if RAG fails
-            llm_result = llm_service.generate(
-                user_query=user_text,
-                conversation_history=history,
-                session_id=session_id,
-            )
-    else:
-        llm_result = llm_service.generate(
+        answer, llm_result = rag_service.answer_query(
             user_query=user_text,
-            conversation_history=history,
+            llm_service=llm_service,
             session_id=session_id,
         )
+    else:
+        from app.services.rag_service import RAGService
+        answer = RAGService.refusal("document_store_unavailable")
+        llm_result = None
 
-    # 3. Save to memory
+    response_text = answer.answer
     memory_service.add_to_conversation(session_id, 'user', user_text)
-    memory_service.add_to_conversation(session_id, 'assistant', llm_result.text)
+    memory_service.add_to_conversation(session_id, 'assistant', response_text)
 
-    # 4. Generate audio
-    voice_filename = tts_service.synthesize(llm_result.text)
-    result: Dict = {'text': llm_result.text}
-
-    # Add cache metrics for monitoring
-    result['cache'] = {
-        'prompt_tokens': llm_result.prompt_tokens,
-        'cached_tokens': llm_result.cached_tokens,
-        'hit_rate': round(llm_result.cache_hit_rate, 1),
-        'completion_tokens': llm_result.completion_tokens,
+    voice_filename = tts_service.synthesize(response_text)
+    result: Dict = {
+        'text': response_text,
+        'citations': [citation.model_dump() for citation in answer.citations],
+        'grounded': answer.grounded,
+        'refusal_reason': answer.refusal_reason,
+        'conflicting_sources': answer.conflicting_sources,
+        'cache': {
+            'prompt_tokens': getattr(llm_result, 'prompt_tokens', 0),
+            'cached_tokens': getattr(llm_result, 'cached_tokens', 0),
+            'hit_rate': round(getattr(llm_result, 'cache_hit_rate', 0.0), 1),
+            'completion_tokens': getattr(llm_result, 'completion_tokens', 0),
+        },
     }
-
     if voice_filename:
         result['voice'] = f'/static/audio/{voice_filename}'
-
     return result

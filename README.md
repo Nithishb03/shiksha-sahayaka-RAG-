@@ -39,3 +39,20 @@ Redis health is reported by `/health`. A successful Qdrant ingestion requires va
 ## Production
 
 Set `FLASK_ENV=production` and provide non-placeholder values for `SECRET_KEY`, `INGEST_API_KEY`, `GROQ_API_KEY`, `QDRANT_URL`, `QDRANT_API_KEY`, and `REDIS_URL`. Production does not fall back to ephemeral conversation memory when Redis is unavailable.
+
+
+## Phase 2: fail-closed answers and citations
+
+Text and voice questions use the document-grounded path. If Qdrant is unavailable, retrieval is empty, or no result reaches `RETRIEVAL_SCORE_THRESHOLD`, the API returns a refusal without calling the general text model. The threshold defaults to `0.025` for the RRF score and should be calibrated against real documents and questions.
+
+Grounded responses use the strict `RAGAnswer` Pydantic schema. Each citation must identify a retrieved `chunk_id` and contain an exact quote from that chunk. The server hydrates document ID, filename, and page number from Qdrant payload data; model-supplied metadata is never trusted. Invalid JSON, invented chunk IDs, and fabricated quotes fail closed.
+
+Chat JSON includes `text`, `citations`, `grounded`, `refusal_reason`, and `conflicting_sources`. Citation badges show the verified source filename and page; hovering displays the quote. Image analysis remains a separate multimodal flow and is not presented as document-cited RAG output.
+
+Run focused offline tests:
+
+```bash
+python -m unittest discover -s tests
+```
+
+The focused tests mock retrieval and LLM responses. They do not require live Qdrant, Upstash, or Groq credentials.

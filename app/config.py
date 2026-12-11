@@ -75,7 +75,7 @@ class AppConfig:
         "QDRANT_DENSE_MODEL", "sentence-transformers/all-minilm-l6-v2"
     )
     QDRANT_SPARSE_MODEL = os.getenv("QDRANT_SPARSE_MODEL", "qdrant/bm25")
-    RETRIEVAL_SCORE_THRESHOLD = float(os.getenv("RETRIEVAL_SCORE_THRESHOLD", "0.0"))
+    RETRIEVAL_SCORE_THRESHOLD = float(os.getenv("RETRIEVAL_SCORE_THRESHOLD", "0.025"))
 
     LOG_LEVEL = os.getenv("LOG_LEVEL", "INFO")
 

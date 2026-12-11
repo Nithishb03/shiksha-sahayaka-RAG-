@@ -125,9 +125,11 @@ class QdrantVectorStoreService:
             logger.warning("Qdrant collection unavailable (%s)", type(exc).__name__)
             return None
 
-    def similarity_search(self, query: str, k: int = 3, min_score: float = 0.0):
+    def similarity_search(self, query: str, k: int = 3, min_score: float = None):
         if not self.client or not query or not query.strip():
             return []
+        if min_score is None:
+            min_score = self.config.RETRIEVAL_SCORE_THRESHOLD
         self._ensure_collection()
         result = self.client.query_points(
             collection_name=self.config.QDRANT_COLLECTION,

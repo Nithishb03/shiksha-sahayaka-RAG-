@@ -14,6 +14,9 @@ from dataclasses import dataclass
 from typing import Dict, List, Optional
 
 import groq
+from pydantic import ValidationError
+
+from app.schemas.answer import RAGAnswer
 
 from app.config import AppConfig
 from app.services.prompt_manager import PromptManager
@@ -54,6 +57,7 @@ class LLMResult:
     prompt_tokens: int = 0
     cached_tokens: int = 0
     completion_tokens: int = 0
+    rag_answer: Optional[RAGAnswer] = None
 
     @property
     def cache_hit_rate(self) -> float:
@@ -159,6 +163,59 @@ class LLMService:
                 text="I apologize, but I'm experiencing a temporary issue. "
                      "Please try again in a moment."
             )
+
+    def generate_rag(
+        self,
+        user_query: str,
+        retrieved_chunks: List[Dict],
+        session_id: Optional[str] = None,
+    ) -> LLMResult:
+        """Generate strict JSON from retrieved evidence and validate its schema."""
+        refusal = RAGAnswer(
+            answer="I couldn't verify an answer from the uploaded documents.",
+            citations=[],
+            grounded=False,
+            refusal_reason="model_unavailable",
+        )
+        if self._client is None:
+            return LLMResult(text=refusal.answer, rag_answer=refusal)
+
+        try:
+            messages = self.prompt_manager.build_rag_messages(
+                user_query=user_query,
+                chunks=retrieved_chunks,
+            )
+            response = self._client.chat.completions.create(
+                model=self.config.LLM_MODEL,
+                messages=messages,
+                temperature=0,
+                max_tokens=self.config.LLM_MAX_TOKENS,
+                response_format={"type": "json_object"},
+            )
+            raw = response.choices[0].message.content or ""
+            answer = RAGAnswer.model_validate_json(raw)
+            usage = response.usage
+            prompt_tokens = getattr(usage, "prompt_tokens", 0) or 0
+            details = getattr(usage, "prompt_tokens_details", None)
+            cached_tokens = (
+                details.get("cached_tokens", 0)
+                if isinstance(details, dict)
+                else getattr(details, "cached_tokens", 0)
+            ) if details else 0
+            return LLMResult(
+                text=answer.answer,
+                prompt_tokens=prompt_tokens,
+                cached_tokens=cached_tokens,
+                completion_tokens=getattr(usage, "completion_tokens", 0) or 0,
+                rag_answer=answer,
+            )
+        except (ValidationError, ValueError, TypeError) as exc:
+            logger.warning("RAG model returned invalid structured output (%s)", type(exc).__name__)
+        except Exception as exc:
+            logger.error("RAG model request failed [session: %s] (%s)", session_id, type(exc).__name__)
+
+        # Never expose malformed model text or fall back to an ungrounded answer.
+        return LLMResult(text=refusal.answer, rag_answer=refusal)
 
     @property
     def client(self):

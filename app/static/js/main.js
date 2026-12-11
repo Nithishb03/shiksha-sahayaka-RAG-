@@ -92,7 +92,34 @@ function autosize(textarea) {
 }
 
 function showResponse(data) {
-  appendMessage(data.text || "No response returned.", "bot");
+  const row = appendMessage(
+    data.text || "No response returned.",
+    "bot",
+    data.grounded === false ? "refusal" : ""
+  );
+
+  if (data.grounded === true && Array.isArray(data.citations) && data.citations.length) {
+    const list = document.createElement("div");
+    list.className = "citation-list";
+    list.setAttribute("aria-label", "Sources");
+
+    data.citations.forEach((citation) => {
+      const badge = document.createElement("span");
+      badge.className = "citation-badge";
+      badge.textContent = `${citation.source_name} · p. ${citation.page_number}`;
+      badge.title = citation.quote || "Verified source passage";
+      list.appendChild(badge);
+    });
+    row.querySelector(".message").appendChild(list);
+  }
+
+  if (data.conflicting_sources) {
+    const note = document.createElement("div");
+    note.className = "conflict-note";
+    note.textContent = "The uploaded sources contain conflicting information.";
+    row.querySelector(".message").appendChild(note);
+  }
+
   if (data.voice) {
     appendAudio(data.voice);
   }
