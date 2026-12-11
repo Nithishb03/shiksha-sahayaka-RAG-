@@ -2,7 +2,7 @@
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from flask import request
+from flask import jsonify, request
 
 from app import create_app
 
@@ -25,18 +25,27 @@ def test_production_proxyfix_honors_render_forwarded_https_and_host(tmp_path):
     with patch("app.initialize_services"):
         application = create_app(config)
 
-    with application.test_request_context(
-        "/", headers={
-            "X-Forwarded-Proto": "https",
-            "X-Forwarded-Host": "study.example.test",
-            "X-Forwarded-For": "203.0.113.10",
-        },
-    ):
-        assert request.is_secure
-        assert request.host == "study.example.test"
-        assert request.remote_addr == "203.0.113.10"
+    @application.get("/proxy-check")
+    def proxy_check():
+        return jsonify({
+            "secure": request.is_secure,
+            "host": request.host,
+            "remote_addr": request.remote_addr,
+        })
 
-    response = application.test_client().post(
+    client = application.test_client()
+    proxy_response = client.get("/proxy-check", headers={
+        "X-Forwarded-Proto": "https",
+        "X-Forwarded-Host": "study.example.test",
+        "X-Forwarded-For": "203.0.113.10",
+    })
+    assert proxy_response.get_json() == {
+        "secure": True,
+        "host": "study.example.test",
+        "remote_addr": "203.0.113.10",
+    }
+
+    response = client.post(
         "/api/admin/login", json={"api_key": "production-test-ingest-key"}
     )
     assert response.status_code == 200
