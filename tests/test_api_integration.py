@@ -7,6 +7,8 @@ import pytest
 
 from app.schemas.answer import Citation, RAGAnswer
 from app.services.rag_service import RAGService
+from app.services.llm_service import LLMService
+from app.services.prompt_manager import PromptManager
 
 
 class Store:
@@ -66,6 +68,13 @@ def test_chat_returns_grounded_answer_with_verified_citation(client, app):
     assert data["citations"][0]["page_number"] == 2
 
 
+def test_chat_fails_closed_for_empty_retrieval(client, app):
+    install_rag(app, [], None)
+    data = client.post("/chat", json={"text": "Question with no indexed evidence"}).get_json()
+    assert data["grounded"] is False
+    assert data["citations"] == []
+
+
 @pytest.mark.parametrize("score", [0.0, 0.01])
 def test_chat_fails_closed_for_empty_or_low_score_retrieval(client, app, score):
     install_rag(app, [make_chunk(score=score)], None)
@@ -93,17 +102,29 @@ def test_chat_returns_conflicting_sources(client, app):
     assert len(data["citations"]) == 2
 
 
-def test_malformed_llm_output_fails_closed(client, app):
+def test_malformed_llm_json_fails_closed_through_chat_api(client, app):
     chunk = make_chunk()
-    install_rag(app, [chunk], None)
-    class Malformed:
-        def generate_rag(self, **kwargs):
-            return SimpleNamespace(rag_answer=None)
-    app.llm_service = Malformed()
+    store = Store([chunk])
+    app.rag_service = RAGService(vector_db=store, vector_service=store)
+
+    class FakeCompletions:
+        def create(self, **kwargs):
+            return SimpleNamespace(
+                choices=[SimpleNamespace(message=SimpleNamespace(
+                    content="NOT JSON: fabricated answer must not escape"
+                ))],
+                usage=SimpleNamespace(prompt_tokens=1, completion_tokens=1),
+            )
+
+    llm = LLMService.__new__(LLMService)
+    llm.config = SimpleNamespace(LLM_MODEL="test-model", LLM_MAX_TOKENS=100)
+    llm.prompt_manager = PromptManager()
+    llm._client = SimpleNamespace(chat=SimpleNamespace(completions=FakeCompletions()))
+    app.llm_service = llm
     data = client.post("/chat", json={"text": "Question"}).get_json()
     assert data["grounded"] is False
     assert data["citations"] == []
-    assert "fabricated" not in data["text"].lower()
+    assert "fabricated answer" not in data["text"].lower()
 
 
 def test_ingest_success_and_temp_file_cleanup(client, app, monkeypatch):
