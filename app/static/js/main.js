@@ -126,7 +126,20 @@ async function sendMessage(text) {
   }
 }
 
+async function unlockAdmin() {
+  const key = window.prompt('Enter the admin ingestion key to enable PDF uploads:');
+  if (!key) return false;
+  try {
+    const response = await fetch('/api/admin/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ api_key: key }) });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) { appendMessage(data.error || 'Admin unlock failed.', 'bot', 'error'); return false; }
+    setFileStatus('Admin upload access enabled for this browser session.');
+    return true;
+  } catch (error) { appendMessage('Could not contact the server to unlock uploads.', 'bot', 'error'); return false; }
+}
+
 async function uploadPdf(file) {
+  if (!(await unlockAdmin())) return;
   setBusy(true);
   setFileStatus(`Uploading ${file.name}...`);
   appendMessage("Uploading and indexing your PDF notes. This can take a moment.", "bot", "status");
@@ -369,6 +382,9 @@ document.addEventListener("DOMContentLoaded", () => {
 
     sendMessage(text);
   });
+
+  const adminUnlockBtn = $("#adminUnlockBtn");
+  if (adminUnlockBtn) adminUnlockBtn.addEventListener("click", unlockAdmin);
 
   const attachBtnEl = $("#attachBtn");
   if (attachBtnEl) attachBtnEl.addEventListener("click", () => fileInput.click());

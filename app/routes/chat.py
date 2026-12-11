@@ -16,6 +16,7 @@ from flask import (
 from werkzeug.utils import secure_filename
 
 from app.config import AppConfig
+from app.utils.security import require_ingest_auth, temporary_upload, is_allowed_file
 
 logger = logging.getLogger(__name__)
 
@@ -237,7 +238,25 @@ def clear_conversation():
     return jsonify({'status': 'ok', 'message': 'Conversation cleared.'})
 
 
+@chat_bp.route('/api/admin/login', methods=['POST'])
+def admin_login():
+    import hmac
+    expected = current_app.config.get('INGEST_API_KEY', '')
+    supplied = (request.get_json(silent=True) or {}).get('api_key', '')
+    if not expected or not isinstance(supplied, str) or not hmac.compare_digest(supplied.encode(), expected.encode()):
+        return jsonify({'error': 'Invalid admin key.'}), 401
+    session['is_admin'] = True
+    return jsonify({'status': 'ok'})
+
+
+@chat_bp.route('/api/admin/logout', methods=['POST'])
+def admin_logout():
+    session.pop('is_admin', None)
+    return jsonify({'status': 'ok'})
+
+
 @chat_bp.route('/ingest', methods=['POST'])
+@require_ingest_auth
 def ingest_documents():
     """Accept a PDF upload, load pages, and save vectors to ChromaDB.
 
@@ -245,57 +264,37 @@ def ingest_documents():
     """
     if 'file' not in request.files:
         return jsonify({'error': 'No file provided.'}), 400
-
     uploaded = request.files['file']
     if not uploaded.filename:
         return jsonify({'error': 'Empty filename.'}), 400
-
+    if not is_allowed_file(uploaded.filename):
+        return jsonify({'error': 'Only PDF files are allowed.'}), 400
     try:
-        filename = secure_filename(uploaded.filename)
-        upload_path = os.path.join(current_app.config['UPLOAD_FOLDER'], filename)
-        uploaded.save(upload_path)
-
-        from app.services.document_loader import DocumentLoaderService
-        from app.services.text_splitter_service import TextSplitterService
-        from app.services.vector_store_service import VectorStoreService
-
-        docs = DocumentLoaderService.load_single_pdf(upload_path)
-        chunks = TextSplitterService.chunk_documents(docs)
-        vector_service = VectorStoreService()
-        vector_db = vector_service.create_and_save_db(chunks, document_name=filename)
-
-        if vector_db is None:
-            return jsonify({
-                'error': (
-                    'No readable text was found in this PDF. If it is a scanned '
-                    'resume/image PDF, convert it with OCR or upload a text-based PDF.'
-                )
-            }), 400
-
-        rag_service = getattr(current_app, 'rag_service', None)
-        if rag_service:
-            rag_service.update_vector_db(vector_db)
-        else:
-            try:
-                from app.services.rag_service import RAGService
-                current_app.rag_service = RAGService(vector_db=vector_db)
-            except Exception:
-                current_app.logger.exception('RAG refresh failed after ingest')
-
-        session_id = _get_session_id()
-        current_app.memory_service.clear_conversation(session_id)
-
-        # Optionally remove the uploaded file to save space
-        try:
-            os.remove(upload_path)
-        except OSError:
-            pass
-
-        return jsonify({'status': 'ok', 'count': len(chunks), 'document': filename})
-
-    except Exception as exc:
+        with temporary_upload(uploaded) as (upload_path, filename):
+            from app.services.document_loader import DocumentLoaderService
+            from app.services.text_splitter_service import TextSplitterService
+            from app.services.vector_store_service import VectorStoreService
+            docs = DocumentLoaderService.load_single_pdf(upload_path)
+            chunks = TextSplitterService.chunk_documents(docs)
+            vector_db = VectorStoreService().create_and_save_db(chunks, document_name=filename)
+            if vector_db is None:
+                return jsonify({'error': 'No readable text was found in this PDF. Scanned PDFs require OCR.'}), 400
+            rag_service = getattr(current_app, 'rag_service', None)
+            if rag_service:
+                rag_service.update_vector_db(vector_db)
+            else:
+                try:
+                    from app.services.rag_service import RAGService
+                    current_app.rag_service = RAGService(vector_db=vector_db)
+                except Exception:
+                    current_app.logger.exception('RAG refresh failed after ingest')
+            current_app.memory_service.clear_conversation(_get_session_id())
+            return jsonify({'status': 'ok', 'count': len(chunks), 'document': filename})
+    except ValueError as exc:
+        return jsonify({'error': str(exc)}), 400
+    except Exception:
         current_app.logger.exception('Ingest failed')
-        return jsonify({'error': str(exc)}), 500
+        return jsonify({'error': 'Document ingestion failed.'}), 500
 
 
 @chat_bp.route('/health', methods=['GET'])

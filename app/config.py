@@ -1,0 +1,71 @@
+"""Application configuration loaded from environment variables."""
+import os
+from typing import Optional
+
+def _as_bool(value, default=False):
+    if value is None: return default
+    return str(value).strip().lower() in {"1", "true", "yes", "on"}
+
+class AppConfig:
+    FLASK_ENV = os.getenv("FLASK_ENV", "development").lower()
+    SECRET_KEY = os.getenv("SECRET_KEY") or os.getenv("FLASK_SECRET_KEY", "")
+    DEBUG = _as_bool(os.getenv("DEBUG", os.getenv("FLASK_DEBUG")), False)
+    INGEST_API_KEY = os.getenv("INGEST_API_KEY", "")
+    MAX_UPLOAD_MB = int(os.getenv("MAX_UPLOAD_MB", "10"))
+    MAX_CONTENT_LENGTH = MAX_UPLOAD_MB * 1024 * 1024
+    ALLOWED_EXTENSIONS = {"pdf"}
+    SESSION_COOKIE_HTTPONLY = True
+    SESSION_COOKIE_SAMESITE = "Lax"
+    SESSION_COOKIE_SECURE = _as_bool(os.getenv("SESSION_COOKIE_SECURE"), FLASK_ENV == "production")
+
+    UPLOAD_FOLDER = os.getenv("UPLOAD_FOLDER", os.path.join(os.path.dirname(os.path.dirname(__file__)), "uploads"))
+    AUDIO_FOLDER = os.getenv("AUDIO_FOLDER", os.path.join(os.path.dirname(os.path.dirname(__file__)), "app", "static", "audio"))
+    ALLOWED_AUDIO_EXTENSIONS = {"webm", "wav", "mp3", "ogg", "m4a", "mp4"}
+    ALLOWED_IMAGE_EXTENSIONS = {"jpg", "jpeg", "png", "gif", "webp"}
+    MAX_IMAGE_SIZE = 3 * 1024 * 1024
+
+    GROQ_API_KEY: Optional[str] = os.getenv("GROQ_API_KEY")
+    LLM_MODEL = os.getenv("LLM_MODEL", "openai/gpt-oss-120b")
+    LLM_VISION_MODEL = os.getenv("LLM_VISION_MODEL", "qwen/qwen3.6-27b")
+    LLM_TEMPERATURE = float(os.getenv("LLM_TEMPERATURE", "0.3"))
+    LLM_MAX_TOKENS = int(os.getenv("LLM_MAX_TOKENS", "1024"))
+
+    STT_MODEL = os.getenv("STT_MODEL", "whisper-large-v3-turbo")
+    STT_PROVIDER = os.getenv("STT_PROVIDER", "groq")
+    STT_LANGUAGE: Optional[str] = os.getenv("STT_LANGUAGE") or None
+    STT_PROMPT: Optional[str] = os.getenv("STT_PROMPT") or None
+    STT_RESPONSE_FORMAT = os.getenv("STT_RESPONSE_FORMAT", "json")
+    STT_TEMPERATURE = float(os.getenv("STT_TEMPERATURE", "0"))
+    TTS_PROVIDER = os.getenv("TTS_PROVIDER", "groq")
+    TTS_MODEL = os.getenv("TTS_MODEL", "playai-tts")
+    TTS_VOICE = os.getenv("TTS_VOICE", os.getenv("VOICE", "Fritz-PlayAI"))
+    TTS_RESPONSE_FORMAT = os.getenv("TTS_RESPONSE_FORMAT", "wav")
+    TTS_SAMPLE_RATE = int(os.getenv("TTS_SAMPLE_RATE", "48000"))
+    TTS_SPEED = float(os.getenv("TTS_SPEED", "1"))
+
+    REDIS_URL = os.getenv("REDIS_URL")
+    REDIS_HOST = os.getenv("REDIS_HOST", "localhost")
+    REDIS_PORT = int(os.getenv("REDIS_PORT", "6379"))
+    REDIS_USERNAME = os.getenv("REDIS_USERNAME") or os.getenv("USERNAME")
+    REDIS_PASSWORD = os.getenv("REDIS_PASSWORD") or os.getenv("PASSWORD")
+    REDIS_SSL = _as_bool(os.getenv("REDIS_SSL"), True)
+    REDIS_SESSION_TTL = int(os.getenv("REDIS_SESSION_TTL", "3600"))
+
+    QDRANT_URL = os.getenv("QDRANT_URL")
+    QDRANT_API_KEY = os.getenv("QDRANT_API_KEY")
+    QDRANT_COLLECTION = os.getenv("QDRANT_COLLECTION", "shiksha_sahayaka_docs")
+    RETRIEVAL_SCORE_THRESHOLD = float(os.getenv("RETRIEVAL_SCORE_THRESHOLD", "0.35"))
+
+    SESSION_TYPE = "redis"
+    SESSION_PERMANENT = False
+    SESSION_USE_SIGNER = True
+    SESSION_KEY_PREFIX = "agri_bot:session:"
+    LOG_LEVEL = os.getenv("LOG_LEVEL", "INFO")
+
+    @classmethod
+    def validate(cls, config=None):
+        values = config or {k: getattr(cls, k) for k in ("FLASK_ENV", "SECRET_KEY", "GROQ_API_KEY", "INGEST_API_KEY")}
+        if str(values.get("FLASK_ENV", "development")).lower() == "production":
+            missing = [k for k in ("SECRET_KEY", "GROQ_API_KEY", "INGEST_API_KEY") if not values.get(k)]
+            if missing:
+                raise RuntimeError("Missing required production environment variables: " + ", ".join(missing))
