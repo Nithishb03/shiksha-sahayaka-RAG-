@@ -87,7 +87,7 @@ Set `FLASK_ENV=production` and provide non-placeholder values for `SECRET_KEY`, 
 ### 2. Deploy the Render Blueprint
 
 1. Push this repository to GitHub and open the Render dashboard.
-2. Choose **New + → Blueprint**, connect this repository, and select the branch containing `render.yaml` (initially `phase-4-deployment` for review/testing).
+2. For a temporary pre-merge preview, you may select `phase-4-deployment` and use a separate preview service. For the production service, create the Blueprint from `main` after the Phase 4 pull request has been reviewed and merged.
 3. Review the Docker Web Service named `shiksha-sahayaka-rag`. The Blueprint uses the free plan, `/health` health check, and `autoDeploy: false`.
 4. Enter the six secret values requested by Render:
    - `SECRET_KEY`: a long random secret (generate with `python -c "import secrets; print(secrets.token_urlsafe(48))"`).
@@ -106,7 +106,7 @@ After the Render service exists, open its **Settings → Deploy Hook** section a
 - Name: `RENDER_DEPLOY_HOOK`
 - Secret: the Render deploy-hook URL
 
-The `Deploy to Render` workflow is intentionally separate from CI. It triggers after the **CI** workflow succeeds for a push to `main`, or can be started manually with `workflow_dispatch`. It fails with an actionable message if the secret is missing. Because `autoDeploy: false`, Render does not deploy every Git push. The deploy hook should only be enabled after the intended branch has been merged to `main` and main's CI is green. Do not put the hook URL in source code or logs.
+The `Deploy to Render` workflow is intentionally separate from CI. It triggers after the **CI** workflow succeeds for a push to `main`, or can be started manually with `workflow_dispatch` on `main`. Keep the production Render service linked to `main`; a service linked to the temporary feature branch will continue deploying that branch rather than future main commits. It fails with an actionable message if the secret is missing. Because `autoDeploy: false`, Render does not deploy every Git push. The deploy hook should only be enabled after the intended branch has been merged to `main` and main's CI is green. Do not put the hook URL in source code or logs.
 
 ### 4. Run live smoke tests
 
