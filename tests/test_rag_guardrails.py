@@ -138,6 +138,18 @@ class FailClosedRAGTests(unittest.TestCase):
         self.assertEqual(result.rag_answer.citations, [])
         self.assertNotIn("fabricated unsupported answer", result.text)
 
+    def test_quote_verification_tolerates_pdf_whitespace_changes(self):
+        generated = RAGAnswer(
+            answer="Photosynthesis uses sunlight.",
+            citations=[Citation(chunk_id="chunk-a", doc_id="x", source_name="x",
+                page_number=1, quote="water cycle has four\\nmain   stages")],
+            grounded=True,
+        )
+        source = chunk(text="The water cycle has four main stages.")
+        result, _ = self.run_query([source], generated)
+        self.assertTrue(result.grounded)
+        self.assertEqual(len(result.citations), 1)
+
     def test_refusal_has_no_citations(self):
         result, _ = self.run_query([chunk()], RAGAnswer(
             answer="Not in the notes.", citations=[], grounded=False,
