@@ -22,19 +22,19 @@ def make_test_pdf():
         b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
         b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>",
         b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
-        b"<< /Length " + str(len(stream)).encode() + b" >>\\nstream\\n" + stream + b"\\nendstream",
+        b"<< /Length " + str(len(stream)).encode() + b" >>\nstream\n" + stream + b"\nendstream",
     ]
-    data = bytearray(b"%PDF-1.4\\n")
+    data = bytearray(b"%PDF-1.4\n")
     offsets = [0]
     for number, obj in enumerate(objects, 1):
         offsets.append(len(data))
-        data.extend(f"{number} 0 obj\\n".encode() + obj + b"\\nendobj\\n")
+        data.extend(f"{number} 0 obj\n".encode() + obj + b"\nendobj\n")
     xref = len(data)
-    data.extend(f"xref\\n0 {len(objects) + 1}\\n0000000000 65535 f \\n".encode())
+    data.extend(f"xref\n0 {len(objects) + 1}\n0000000000 65535 f \n".encode())
     for offset in offsets[1:]:
-        data.extend(f"{offset:010d} 00000 n \\n".encode())
+        data.extend(f"{offset:010d} 00000 n \n".encode())
     data.extend(
-        f"trailer\\n<< /Size {len(objects) + 1} /Root 1 0 R >>\\nstartxref\\n{xref}\\n%%EOF\\n".encode()
+        f"trailer\n<< /Size {len(objects) + 1} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n".encode()
     )
     return bytes(data)
 
@@ -57,10 +57,10 @@ def request_json(url, method="GET", headers=None, body=None, timeout=45):
 def multipart_pdf(pdf_bytes, filename="rag-smoke-test.pdf"):
     boundary = "----ShikshaSmoke" + uuid.uuid4().hex
     body = (
-        f"--{boundary}\\r\\n"
-        f'Content-Disposition: form-data; name="file"; filename="{filename}"\\r\\n'
-        "Content-Type: application/pdf\\r\\n\\r\\n"
-    ).encode() + pdf_bytes + f"\\r\\n--{boundary}--\\r\\n".encode()
+        f"--{boundary}\r\n"
+        f'Content-Disposition: form-data; name="file"; filename="{filename}"\r\n'
+        "Content-Type: application/pdf\r\n\r\n"
+    ).encode() + pdf_bytes + f"\r\n--{boundary}--\r\n".encode()
     return boundary, body
 
 
