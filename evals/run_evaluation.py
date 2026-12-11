@@ -35,7 +35,8 @@ class MockLLM:
         citations = [Citation(chunk_id=item["chunk_id"], doc_id="model-metadata",
                              source_name="model-source", page_number=1,
                              quote=item["quote"]) for item in case.get("citations", [])]
-        self.answer = RAGAnswer(answer=case["answer"], grounded=case["answerable"],
+        model_grounded = bool(case["answerable"] or case.get("malicious_output", False))
+        self.answer = RAGAnswer(answer=case["answer"], grounded=model_grounded,
                                 citations=citations,
                                 conflicting_sources=case.get("conflicting_sources", False),
                                 refusal_reason=None if case["answerable"] else "insufficient_evidence")
@@ -60,7 +61,8 @@ def run_offline():
         expected = set(case.get("expected_chunk_ids", []))
         found = {chunk["chunk_id"] for chunk in chunks}
         hit = not expected or bool(expected & found)
-        hits += int(hit)
+        if case["answerable"]:
+            hits += int(hit)
         service = RAGService(vector_db=MockStore(chunks))
         result, _ = service.answer_query(case["question"], MockLLM(case))
         is_grounded_correct = result.grounded == bool(case["answerable"])
@@ -68,8 +70,9 @@ def run_offline():
         if not case["answerable"]:
             refusal_correct += int(not result.grounded and not result.citations)
         citations = result.citations
-        citation_total += len(case.get("citations", []))
-        valid_citations += len(citations)
+        if case["answerable"]:
+            citation_total += len(case.get("citations", []))
+            valid_citations += len(citations)
         details.append({"id": case["id"], "retrieval_hit": hit,
                         "grounded_expected": bool(case["answerable"]),
                         "grounded_actual": result.grounded,
@@ -78,7 +81,7 @@ def run_offline():
                                   (not case["answerable"] or bool(citations))})
 
     metrics = {
-        "retrieval_hit_rate": rate(hits, len(cases)),
+        "retrieval_hit_rate": rate(hits, answerable_count),
         "citation_validity_rate": rate(valid_citations, citation_total),
         "grounded_accuracy": rate(grounded_correct, len(cases)),
         "refusal_accuracy": rate(refusal_correct, unanswerable_count),
