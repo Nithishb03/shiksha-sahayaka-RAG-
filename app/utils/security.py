@@ -34,5 +34,7 @@ def temporary_upload(file_storage):
         file_storage.save(path)
         yield path, filename
     finally:
-        try: os.remove(path)
-        except FileNotFoundError: pass
+        try:
+            os.remove(path)
+        except FileNotFoundError:
+            pass
