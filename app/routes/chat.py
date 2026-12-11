@@ -7,7 +7,7 @@ Redis-backed memory, and LLM processing.
 import base64
 import logging
 import os
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Dict, Optional, Tuple
 
 from flask import (
@@ -295,17 +295,33 @@ def ingest_documents():
 
 @chat_bp.route('/health', methods=['GET'])
 def health_check():
-    """Report live Qdrant and Redis dependency status."""
-    memory_healthy = current_app.memory_service.health_check()
-    rag_service = getattr(current_app, 'rag_service', None)
-    qdrant_service = getattr(rag_service, 'vector_service', None)
-    qdrant_healthy = bool(qdrant_service and qdrant_service.health_check())
-    healthy = memory_healthy and qdrant_healthy
+    """Return dependency/configuration status without leaking internal details."""
+    redis_healthy = False
+    qdrant_healthy = False
+    try:
+        redis_healthy = bool(current_app.memory_service.health_check())
+    except Exception:
+        logger.warning("Redis health check failed.")
+
+    try:
+        rag_service = getattr(current_app, 'rag_service', None)
+        qdrant_service = getattr(rag_service, 'vector_service', None)
+        qdrant_healthy = bool(qdrant_service and qdrant_service.health_check())
+    except Exception:
+        logger.warning("Qdrant health check failed.")
+
+    required_config = (
+        'SECRET_KEY', 'INGEST_API_KEY', 'GROQ_API_KEY',
+        'QDRANT_URL', 'QDRANT_API_KEY', 'REDIS_URL',
+    )
+    config_healthy = all(bool(current_app.config.get(key)) for key in required_config)
+    healthy = redis_healthy and qdrant_healthy and config_healthy
     return jsonify({
         'status': 'healthy' if healthy else 'degraded',
-        'redis': 'connected' if memory_healthy else 'disconnected',
+        'redis': 'connected' if redis_healthy else 'disconnected',
         'qdrant': 'connected' if qdrant_healthy else 'disconnected',
-        'timestamp': datetime.utcnow().isoformat(),
+        'configuration': 'complete' if config_healthy else 'incomplete',
+        'timestamp': datetime.now(timezone.utc).isoformat(),
     }), (200 if healthy else 503)
 
 
