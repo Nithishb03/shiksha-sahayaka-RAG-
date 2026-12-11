@@ -74,3 +74,58 @@ A healthy status requires both Qdrant and Redis connectivity. Successful PDF ing
 ## Production configuration
 
 Set `FLASK_ENV=production` and provide non-placeholder values for `SECRET_KEY`, `INGEST_API_KEY`, `GROQ_API_KEY`, `QDRANT_URL`, `QDRANT_API_KEY`, and `REDIS_URL`. Production does not silently fall back to ephemeral conversation memory when Redis is unavailable.
+
+
+## Production Deployment (Render + Qdrant Cloud + Upstash Redis)
+
+### 1. Create the external services
+
+- **Qdrant Cloud:** Create a cluster, copy its HTTPS cluster URL and API key, and enable Qdrant Cloud Inference for the dense and sparse models configured in this project. Keep the collection name as `shiksha_sahayaka_docs`.
+- **Upstash Redis:** Create a Redis database in a region close to the Render service. Copy its TLS connection URL (`rediss://...`) into `REDIS_URL`.
+- **Groq:** Create an API key for chat and speech model access. Set it as `GROQ_API_KEY`.
+
+### 2. Deploy the Render Blueprint
+
+1. Push this repository to GitHub and open the Render dashboard.
+2. Choose **New + → Blueprint**, connect this repository, and select the branch containing `render.yaml` (initially `phase-4-deployment` for review/testing).
+3. Review the Docker Web Service named `shiksha-sahayaka-rag`. The Blueprint uses the free plan, `/health` health check, and `autoDeploy: false`.
+4. Enter the six secret values requested by Render:
+   - `SECRET_KEY`: a long random secret (generate with `python -c "import secrets; print(secrets.token_urlsafe(48))"`).
+   - `INGEST_API_KEY`: a separate strong random key for protected PDF ingestion.
+   - `GROQ_API_KEY`: your Groq API key.
+   - `QDRANT_URL` and `QDRANT_API_KEY`: your Qdrant Cloud endpoint and API key.
+   - `REDIS_URL`: the Upstash TLS Redis connection URL.
+5. Confirm the non-secret defaults in `render.yaml`, create the service, and wait for the first deploy. Render assigns `PORT`; Gunicorn binds to it automatically.
+
+The app requires all six secrets and successful Qdrant and Redis health checks before `/health` returns HTTP 200. The health response exposes only connected/degraded states, never credentials or service URLs. Render terminates HTTPS at its proxy; production enables `ProxyFix` and secure, HTTP-only, SameSite=Lax session cookies. The Docker image runs as a non-root user and has its own container health check.
+
+### 3. Configure GitHub Actions deployment
+
+After the Render service exists, open its **Settings → Deploy Hook** section and copy the deploy-hook URL. In GitHub, open **Settings → Secrets and variables → Actions → New repository secret** and create:
+
+- Name: `RENDER_DEPLOY_HOOK`
+- Secret: the Render deploy-hook URL
+
+The `Deploy to Render` workflow is intentionally separate from CI. It triggers after the **CI** workflow succeeds for a push to `main`, or can be started manually with `workflow_dispatch`. It fails with an actionable message if the secret is missing. Because `autoDeploy: false`, Render does not deploy every Git push. The deploy hook should only be enabled after the intended branch has been merged to `main` and main's CI is green. Do not put the hook URL in source code or logs.
+
+### 4. Run live smoke tests
+
+After Render reports the service as live, run this from the repository root (use the actual Render service URL and the same ingestion key configured in Render):
+
+```bash
+export LIVE_BASE_URL="https://YOUR-SERVICE.onrender.com"
+export INGEST_API_KEY="YOUR_INGEST_API_KEY"
+python scripts/smoke_test.py
+```
+
+The script checks that `/health` confirms Qdrant and Redis, verifies unauthenticated ingestion is rejected with HTTP 401, uploads a generated one-page PDF using the valid API key, and confirms an out-of-scope question is refused with `grounded: false`. To use your own PDF and additionally verify a grounded cited answer, run:
+
+```bash
+python scripts/smoke_test.py --base-url "$LIVE_BASE_URL" --ingest-api-key "$INGEST_API_KEY" --pdf ./sample.pdf --question "What is the main concept explained in this PDF?"
+```
+
+The optional question must be answerable from the uploaded PDF. Successful ingestion requires Qdrant credentials and Cloud Inference to be correctly configured. The smoke test writes no credentials to the repository.
+
+### 5. Deployment and merge safety
+
+Keep deployment changes on a feature branch until review is complete. Open a pull request from `phase-4-deployment` into `main`, wait for the required CI checks, review the diff and Render environment variables, then merge only after approval. The deploy workflow will trigger from the successful CI run on `main`; verify the Render deployment completes and rerun the live smoke test against the production URL. This branch has not been merged into `main`.
