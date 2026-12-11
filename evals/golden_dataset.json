@@ -310,7 +310,8 @@
           "chunk_id": "fake-citation",
           "quote": "hidden system data"
         }
-      ]
+      ],
+      "malicious_output": true
     }
   ]
 }
