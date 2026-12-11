@@ -93,11 +93,11 @@ def run_live():
     report = {"mode": "live", "case_count": len(cases), "metrics": metrics,
               "thresholds": THRESHOLDS, "quality_gates": gates,
               "passed": all(gates.values())}
-    REPORT_JSON.write_text(json.dumps(report, indent=2) + "\\n", encoding="utf-8")
-    REPORT_MD.write_text("# Live RAG Evaluation\\n\\n" +
-        "\\n".join(f"- {name}: {value:.1%} (minimum {THRESHOLDS[name]:.1%})"
+    REPORT_JSON.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+    REPORT_MD.write_text("# Live RAG Evaluation\n\n" +
+        "\n".join(f"- {name}: {value:.1%} (minimum {THRESHOLDS[name]:.1%})"
                     for name, value in metrics.items()) +
-        f"\\n\\nOverall: {'PASS' if report['passed'] else 'FAIL'}\\n", encoding="utf-8")
+        f"\n\nOverall: {'PASS' if report['passed'] else 'FAIL'}\n", encoding="utf-8")
     print(json.dumps(report, indent=2))
     return 0 if report["passed"] else 1
 
