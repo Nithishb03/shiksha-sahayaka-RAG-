@@ -45,3 +45,5 @@ jobs:
         run: python -m pytest -v
       - name: Run offline RAG quality evaluation
         run: python evals/run_evaluation.py
+      - name: Build production Docker image
+        run: docker build --tag shiksha-sahayaka-rag:ci .
