@@ -7,7 +7,7 @@ from dotenv import load_dotenv
 
 PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 load_dotenv(os.path.join(PROJECT_ROOT, ".env"))
-from app.config import AppConfig
+from app.config import AppConfig  # noqa: E402  (load .env before reading configuration)
 
 def create_app(config_object: Any = None) -> Flask:
     app = Flask(__name__, static_folder="static", static_url_path="/static", template_folder="templates")
