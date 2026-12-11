@@ -142,7 +142,7 @@ class FailClosedRAGTests(unittest.TestCase):
         generated = RAGAnswer(
             answer="Photosynthesis uses sunlight.",
             citations=[Citation(chunk_id="chunk-a", doc_id="x", source_name="x",
-                page_number=1, quote="water cycle has four\\nmain   stages")],
+                page_number=1, quote="water cycle has four\nmain   stages")],
             grounded=True,
         )
         source = chunk(text="The water cycle has four main stages.")
