@@ -3,6 +3,7 @@ const $ = (selector) => document.querySelector(selector);
 let mediaRecorder = null;
 let recordedChunks = [];
 let pendingImage = null;
+let adminUnlocked = false;
 
 function getRecordingMimeType() {
   if (!window.MediaRecorder) {
@@ -133,13 +134,14 @@ async function unlockAdmin() {
     const response = await fetch('/api/admin/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ api_key: key }) });
     const data = await response.json().catch(() => ({}));
     if (!response.ok) { appendMessage(data.error || 'Admin unlock failed.', 'bot', 'error'); return false; }
+    adminUnlocked = true;
     setFileStatus('Admin upload access enabled for this browser session.');
     return true;
   } catch (error) { appendMessage('Could not contact the server to unlock uploads.', 'bot', 'error'); return false; }
 }
 
 async function uploadPdf(file) {
-  if (!(await unlockAdmin())) return;
+  if (!adminUnlocked && !(await unlockAdmin())) return;
   setBusy(true);
   setFileStatus(`Uploading ${file.name}...`);
   appendMessage("Uploading and indexing your PDF notes. This can take a moment.", "bot", "status");
