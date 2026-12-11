@@ -41,7 +41,11 @@ class RAGService:
             if not chunk or citation.chunk_id in seen:
                 continue
             quote = citation.quote.strip()
-            if not quote or quote not in str(chunk.get("text") or ""):
+            source_text = str(chunk.get("text") or "")
+            # PDF extraction may insert line breaks or repeated spaces inside a sentence.
+            # Compare normalized whitespace while preserving the model's readable quote.
+            normalize = lambda value: " ".join(value.split())
+            if not quote or normalize(quote) not in normalize(source_text):
                 continue
             try:
                 verified.append(Citation(
