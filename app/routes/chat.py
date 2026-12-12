@@ -346,7 +346,7 @@ def _process_text_query(
     # 1. Get conversation history
     history = memory_service.get_conversation_history(session_id)
 
-    # 2. Generate LLM response (with prompt caching)
+    # 2. Generate LLM response
     # If a RAGService is attached to the app, use it to augment the prompt
     rag_service = getattr(current_app, 'rag_service', None)
     if rag_service:
