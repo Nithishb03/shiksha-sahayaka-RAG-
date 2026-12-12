@@ -15,7 +15,7 @@ class AppConfig:
     SECRET_KEY = os.getenv("SECRET_KEY") or os.getenv("FLASK_SECRET_KEY", "")
     DEBUG = _as_bool(os.getenv("DEBUG", os.getenv("FLASK_DEBUG")), False)
     INGEST_API_KEY = os.getenv("INGEST_API_KEY", "")
-    MAX_UPLOAD_MB = int(os.getenv("MAX_UPLOAD_MB", "10"))
+    MAX_UPLOAD_MB = int(os.getenv("MAX_UPLOAD_MB", "4" if os.getenv("VERCEL") else "10"))
     MAX_CONTENT_LENGTH = MAX_UPLOAD_MB * 1024 * 1024
     ALLOWED_EXTENSIONS = {"pdf"}
     SESSION_COOKIE_HTTPONLY = True
@@ -25,9 +25,9 @@ class AppConfig:
     )
 
     PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    UPLOAD_FOLDER = os.getenv("UPLOAD_FOLDER", os.path.join(PROJECT_ROOT, "uploads"))
+    UPLOAD_FOLDER = os.getenv("UPLOAD_FOLDER", "/tmp/shiksha-sahayaka/uploads" if os.getenv("VERCEL") else os.path.join(PROJECT_ROOT, "uploads"))
     AUDIO_FOLDER = os.getenv(
-        "AUDIO_FOLDER", os.path.join(PROJECT_ROOT, "app", "static", "audio")
+        "AUDIO_FOLDER", "/tmp/shiksha-sahayaka/audio" if os.getenv("VERCEL") else os.path.join(PROJECT_ROOT, "app", "static", "audio")
     )
     ALLOWED_AUDIO_EXTENSIONS = {"webm", "wav", "mp3", "ogg", "m4a", "mp4"}
     ALLOWED_IMAGE_EXTENSIONS = {"jpg", "jpeg", "png", "gif", "webp"}
