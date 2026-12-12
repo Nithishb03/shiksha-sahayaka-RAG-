@@ -1,6 +1,6 @@
 # Shiksha Sahayaka RAG
 
-Flask-based study assistant with PDF ingestion, Groq chat/voice services, Qdrant Cloud hybrid retrieval, and Redis-backed conversation memory.
+Flask-based study assistant with PDF ingestion, Gemini chat/voice services, Qdrant Cloud hybrid retrieval, and Redis-backed conversation memory.
 
 ## Local setup
 
@@ -54,11 +54,11 @@ Run the deterministic golden-dataset evaluation and quality gates:
 python evals/run_evaluation.py
 ```
 
-The offline evaluation uses the real `RAGService` and citation verifier with deterministic mock retrieval and LLM responses. It writes `evals/latest_report.json` and `evals/latest_report.md`; these generated reports are gitignored. The quality gates cover retrieval hit rate, citation validity, grounded-answer accuracy, and refusal accuracy. No Qdrant, Redis, Groq credentials, or paid LLM calls are needed.
+The offline evaluation uses the real `RAGService` and citation verifier with deterministic mock retrieval and LLM responses. It writes `evals/latest_report.json` and `evals/latest_report.md`; these generated reports are gitignored. The quality gates cover retrieval hit rate, citation validity, grounded-answer accuracy, and refusal accuracy. No Qdrant, Redis, Gemini credentials, or paid LLM calls are needed.
 
 ### Optional live evaluation
 
-Live evaluation is deliberately not enabled by default. Set `RUN_LIVE_EVALS=true` only after configuring a real document corpus, Qdrant, and Groq credentials and implementing/choosing a corpus-specific live evaluation adapter. The current harness exits with an explicit message rather than silently sending requests to paid services. A future live adapter may add RAGAS or an LLM judge for faithfulness, with explicit cost controls.
+Live evaluation is deliberately not enabled by default. Set `RUN_LIVE_EVALS=true` only after configuring a real document corpus, Qdrant, and Gemini credentials and implementing/choosing a corpus-specific live evaluation adapter. The current harness exits with an explicit message rather than silently sending requests to paid services. A future live adapter may add RAGAS or an LLM judge for faithfulness, with explicit cost controls.
 
 ## API smoke checks
 
@@ -73,4 +73,8 @@ A healthy status requires both Qdrant and Redis connectivity. Successful PDF ing
 
 ## Production configuration
 
-Set `FLASK_ENV=production` and provide non-placeholder values for `SECRET_KEY`, `INGEST_API_KEY`, `GROQ_API_KEY`, `QDRANT_URL`, `QDRANT_API_KEY`, and `REDIS_URL`. Production does not silently fall back to ephemeral conversation memory when Redis is unavailable.
+Set `FLASK_ENV=production` and provide non-placeholder values for `SECRET_KEY`, `INGEST_API_KEY`, `GEMINI_API_KEY`, `QDRANT_URL`, `QDRANT_API_KEY`, and `REDIS_URL`. Production does not silently fall back to ephemeral conversation memory when Redis is unavailable.
+
+## Google Gemini configuration
+
+The app uses `google-genai` for text generation, image understanding, audio transcription, and speech generation. Set `GEMINI_API_KEY` in `.env`. The default text and image model is `gemini-3.8-flash`; uploaded audio is transcribed with `gemini-3.8-flash`; speech audio is generated with `gemini-3.8-flash-tts` using the `Aoede` voice. Change `LLM_MODEL`, `LLM_VISION_MODEL`, `STT_MODEL`, `TTS_MODEL`, or `TTS_VOICE` only to a model/voice enabled for your Gemini API key.

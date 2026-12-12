@@ -21,7 +21,7 @@ jobs:
       FLASK_ENV: testing
       SECRET_KEY: ci-dummy-secret-key
       INGEST_API_KEY: ci-dummy-ingest-key
-      GROQ_API_KEY: ci-dummy-groq-key
+      GEMINI_API_KEY: ci-dummy-gemini-key
       QDRANT_URL: ""
       QDRANT_API_KEY: ""
       REDIS_URL: ""

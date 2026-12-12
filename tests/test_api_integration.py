@@ -107,19 +107,20 @@ def test_malformed_llm_json_fails_closed_through_chat_api(client, app):
     store = Store([chunk])
     app.rag_service = RAGService(vector_db=store, vector_service=store)
 
-    class FakeCompletions:
-        def create(self, **kwargs):
+    class FakeModels:
+        def generate_content(self, **kwargs):
             return SimpleNamespace(
-                choices=[SimpleNamespace(message=SimpleNamespace(
-                    content="NOT JSON: fabricated answer must not escape"
-                ))],
-                usage=SimpleNamespace(prompt_tokens=1, completion_tokens=1),
+                text="NOT JSON: fabricated answer must not escape",
+                usage_metadata=SimpleNamespace(
+                    prompt_token_count=1, candidates_token_count=1,
+                    cached_content_token_count=0,
+                ),
             )
 
     llm = LLMService.__new__(LLMService)
     llm.config = SimpleNamespace(LLM_MODEL="test-model", LLM_MAX_TOKENS=100)
     llm.prompt_manager = PromptManager()
-    llm._client = SimpleNamespace(chat=SimpleNamespace(completions=FakeCompletions()))
+    llm._client = SimpleNamespace(models=FakeModels())
     app.llm_service = llm
     data = client.post("/chat", json={"text": "Question"}).get_json()
     assert data["grounded"] is False
