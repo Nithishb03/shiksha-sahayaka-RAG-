@@ -1,0 +1,48 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+      - "phase-*"
+  pull_request:
+    branches:
+      - main
+      - "phase-*"
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      GEMINI_API_KEY: ci-dummy-gemini-key
+      SECRET_KEY: ci-dummy-secret-key
+      INGEST_API_KEY: ci-dummy-ingest-key
+      FLASK_ENV: testing
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          pip install pytest==8.4.2
+      - name: Check dependency consistency
+        run: pip check
+      - name: Compile application
+        run: python -m compileall -q app
+      - name: Run available tests
+        run: |
+          if find tests -type f -name 'test_*.py' -print -quit 2>/dev/null | grep -q .; then
+            python -m pytest -q
+          else
+            echo "No automated test files exist on this branch; compilation and dependency checks completed."
+          fi

@@ -4,6 +4,7 @@ python-dotenv>=1.0.1
 
 # LLM, image analysis, STT, and TTS (Google Gemini)
 google-genai==2.34.0
+pydantic==2.12.5
 
 # Redis (conversation memory)
 redis>=5.2.0
