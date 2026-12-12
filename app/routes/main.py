@@ -15,7 +15,7 @@ logger = logging.getLogger(__name__)
 
 main_bp = Blueprint('main', __name__)
 
-SITE_URL = os.getenv("SITE_URL", "https://llm-agri-bot.onrender.com")
+SITE_URL = os.getenv("SITE_URL") or (f"https://{os.getenv('VERCEL_URL')}" if os.getenv("VERCEL_URL") else "http://localhost:5000")
 
 
 @main_bp.route('/')
