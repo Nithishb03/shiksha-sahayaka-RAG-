@@ -1,27 +1,37 @@
 # Shiksha Sahayak
 
-A robust Retrieval-Augmented Generation (RAG) application designed to assist with educational workflows and intelligent information retrieval. 
+A Python-based educational assistant with retrieval-augmented generation (RAG), multimodal input, and voice support.
 
-## 🚀 Overview
+## Technology
 
-Shiksha Sahayak leverages large language models and vector embeddings to provide accurate, context-aware responses. By combining a custom knowledge base with advanced semantic search, it delivers a tailored assistant experience for educational and administrative queries.
+- Python 3.11 and Flask
+- Google Gemini through the official `google-genai` Python SDK
+- ChromaDB for the original local vector-store workflow
+- Redis for conversation memory
+- Gemini multimodal models for text, image understanding, audio transcription, and speech generation
 
-## 🛠️ Tech Stack
+## Project layout
 
-* **Language:** Python 3.11
-* **Vector Database:** ChromaDB
-* **Machine Learning:** PyTorch
-* **Core Architecture:** Retrieval-Augmented Generation (RAG)
+- `run.py`: repository-level runner for the application in `Shiksha Sahayak/`
+- `Shiksha Sahayak/app/`: Flask application, routes, and Gemini services
+- `Shiksha Sahayak/.env.example`: environment-variable template
 
-## 📁 Key Components
+## Setup
 
-* `run.py`: The main entry point and server script for the application.
-* `chroma_db/`: Local vector database storage for document embeddings.
-* `server.out.log` / `server.err.log`: Real-time application runtime and error logs.
+```bash
+cd "Shiksha Sahayak"
+python -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+cp .env.example .env
+```
 
-## ⚙️ Installation & Setup
+Add your Gemini API key to `.env` as `GEMINI_API_KEY`, then start the application:
 
-1. **Clone the repository:**
-   ```bash
-   git clone [https://github.com/Nithishb03/shiksha-sahayaka-RAG-.git](https://github.com/Nithishb03/shiksha-sahayaka-RAG-.git)
-   cd "Shiksha Sahayak"
+```bash
+python run.py
+```
+
+Default model settings are `gemini-3.8-flash` for text/image/audio understanding and `gemini-3.8-flash-tts` for generated speech. You can change them through `LLM_MODEL`, `LLM_VISION_MODEL`, `STT_MODEL`, and `TTS_MODEL`.
+
+Never commit `.env` or paste API keys into source code or chat.

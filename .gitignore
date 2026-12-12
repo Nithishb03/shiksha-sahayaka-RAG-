@@ -5,3 +5,10 @@ __pycache__/
 *.pyc
 *.pyo
 *.pyd
+.env
+.env.*
+!*.env.example
+server.out.log
+server.err.log
+uploads/
+Shiksha Sahayak/app/static/audio/

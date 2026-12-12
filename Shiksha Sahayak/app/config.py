@@ -25,36 +25,28 @@ class AppConfig:
     MAX_CONTENT_LENGTH: int = 16 * 1024 * 1024  # 16 MB
     ALLOWED_AUDIO_EXTENSIONS: set = {'webm', 'wav', 'mp3', 'ogg', 'm4a', 'mp4'}
 
-    # LLM (Groq)
-    GROQ_API_KEY: Optional[str] = os.getenv('GROQ_API_KEY')
-    LLM_MODEL: str = os.getenv('LLM_MODEL', 'openai/gpt-oss-120b')
-    # Groq retired Llama 4 Scout on July 17, 2026. Qwen 3.6 is its
-    # currently supported multimodal replacement for image analysis.
-    LLM_VISION_MODEL: str = os.getenv('LLM_VISION_MODEL', 'qwen/qwen3.6-27b')
+    # Google Gemini
+    GEMINI_API_KEY: Optional[str] = os.getenv('GEMINI_API_KEY')
+    LLM_MODEL: str = os.getenv('LLM_MODEL', 'gemini-3.8-flash')
+    LLM_VISION_MODEL: str = os.getenv('LLM_VISION_MODEL', LLM_MODEL)
     LLM_TEMPERATURE: float = float(os.getenv('LLM_TEMPERATURE', '0.3'))
     LLM_MAX_TOKENS: int = int(os.getenv('LLM_MAX_TOKENS', '1024'))
 
-    # Speech-to-Text (Groq Whisper)
-    STT_MODEL: str = os.getenv('STT_MODEL', 'whisper-large-v3-turbo')
-    STT_PROVIDER: str = os.getenv('STT_PROVIDER', 'groq')
+    # Speech-to-Text with Gemini audio understanding
+    STT_MODEL: str = os.getenv('STT_MODEL', 'gemini-3.8-flash')
+    STT_PROVIDER: str = os.getenv('STT_PROVIDER', 'gemini')
     STT_LANGUAGE: Optional[str] = os.getenv('STT_LANGUAGE') or None
     STT_PROMPT: Optional[str] = os.getenv('STT_PROMPT') or None
-    STT_RESPONSE_FORMAT: str = os.getenv('STT_RESPONSE_FORMAT', 'json')
     STT_TEMPERATURE: float = float(os.getenv('STT_TEMPERATURE', '0'))
 
-    # Text-to-Speech (Groq)
-    TTS_PROVIDER: str = os.getenv('TTS_PROVIDER', 'groq')
-    TTS_MODEL: str = os.getenv('TTS_MODEL', 'playai-tts')
-    TTS_VOICE: str = os.getenv('TTS_VOICE', os.getenv('VOICE', 'Fritz-PlayAI'))
-    TTS_RESPONSE_FORMAT: str = os.getenv('TTS_RESPONSE_FORMAT', 'wav')
-    TTS_SAMPLE_RATE: int = int(os.getenv('TTS_SAMPLE_RATE', '48000'))
+    # Text-to-Speech with Gemini TTS
+    TTS_PROVIDER: str = os.getenv('TTS_PROVIDER', 'gemini')
+    TTS_MODEL: str = os.getenv('TTS_MODEL', 'gemini-3.8-flash-tts')
+    TTS_VOICE: str = os.getenv('TTS_VOICE', 'Aoede')
     TTS_SPEED: float = float(os.getenv('TTS_SPEED', '1'))
 
     # File upload extensions
-    ALLOWED_AUDIO_EXTENSIONS: set = {'webm', 'wav', 'mp3', 'ogg', 'm4a', 'mp4'}
     ALLOWED_IMAGE_EXTENSIONS: set = {'jpg', 'jpeg', 'png', 'gif', 'webp'}
-    # Groq limits Base64 image payloads to 4 MB. Base64 expands the source by
-    # roughly one third, so cap the original upload below that limit.
     MAX_IMAGE_SIZE: int = 3 * 1024 * 1024
 
     # Redis (Session Memory)
