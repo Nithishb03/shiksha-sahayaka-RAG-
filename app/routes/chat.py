@@ -187,7 +187,7 @@ def chat():
                     },
                 }
                 if voice_filename:
-                    result['voice'] = f'/static/audio/{voice_filename}'
+                    result['voice'] = f'/audio/{voice_filename}'
 
                 return jsonify(result)
 
@@ -368,5 +368,5 @@ def _process_text_query(
         },
     }
     if voice_filename:
-        result['voice'] = f'/static/audio/{voice_filename}'
+        result['voice'] = f'/audio/{voice_filename}'
     return result
