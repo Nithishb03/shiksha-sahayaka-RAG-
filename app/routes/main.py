@@ -24,6 +24,12 @@ def index():
     return render_template('index.html')
 
 
+@main_bp.route('/audio/<path:filename>')
+def generated_audio(filename):
+    """Serve generated audio from the function's temporary directory."""
+    return send_from_directory(current_app.config['AUDIO_FOLDER'], filename)
+
+
 @main_bp.route('/favicon.ico')
 def favicon():
     """Serve the favicon."""
