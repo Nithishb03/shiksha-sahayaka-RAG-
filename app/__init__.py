@@ -20,7 +20,7 @@ def create_app(config_object: Any = None) -> Flask:
     app.config.from_object(AppConfig if config_object is None else config_object)
     AppConfig.validate(app.config)
 
-    # Render terminates HTTPS at its proxy and forwards requests to Gunicorn over HTTP.
+    # Trust the single HTTPS proxy hop used by the hosting platform.
     if str(app.config.get("FLASK_ENV", "")).lower() == "production":
         app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1)
 
