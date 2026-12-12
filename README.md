@@ -88,7 +88,7 @@ Set `FLASK_ENV=production` and provide non-placeholder values for `SECRET_KEY`, 
 
 1. Sign in to Vercel and choose **Add New → Project**.
 2. Import `Nithishb03/shiksha-sahayaka-RAG-`.
-3. Set the project root to the repository root. Vercel detects the Flask app from the root `app.py`; do not add a custom build command or output directory.
+3. Set the project root to the repository root. Vercel detects the Flask app from the root `index.py`; do not add a custom build command or output directory.
 4. For the first preview deployment, choose the `phase-4-vercel-deployment` branch. Keep the production branch set to `main`; do not merge this feature branch just to test a preview.
 5. Add the environment variables below to Preview and Production as appropriate, then deploy.
 
