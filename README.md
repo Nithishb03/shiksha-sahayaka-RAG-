@@ -76,56 +76,77 @@ A healthy status requires both Qdrant and Redis connectivity. Successful PDF ing
 Set `FLASK_ENV=production` and provide non-placeholder values for `SECRET_KEY`, `INGEST_API_KEY`, `GROQ_API_KEY`, `QDRANT_URL`, `QDRANT_API_KEY`, and `REDIS_URL`. Production does not silently fall back to ephemeral conversation memory when Redis is unavailable.
 
 
-## Production Deployment (Render + Qdrant Cloud + Upstash Redis)
+## Production Deployment (Vercel + Qdrant Cloud + Upstash Redis)
 
 ### 1. Create the external services
 
 - **Qdrant Cloud:** Create a cluster, copy its HTTPS cluster URL and API key, and enable Qdrant Cloud Inference for the dense and sparse models configured in this project. Keep the collection name as `shiksha_sahayaka_docs`.
-- **Upstash Redis:** Create a Redis database in a region close to the Render service. Copy its TLS connection URL (`rediss://...`) into `REDIS_URL`.
-- **Groq:** Create an API key for chat and speech model access. Set it as `GROQ_API_KEY`.
+- **Upstash Redis:** Create a Redis database. Copy its TLS connection URL (`rediss://...`) into `REDIS_URL`.
+- **Groq:** Create an API key and set it as `GROQ_API_KEY`.
 
-### 2. Deploy the Render Blueprint
+### 2. Import the GitHub repository into Vercel
 
-1. Push this repository to GitHub and open the Render dashboard.
-2. For a temporary pre-merge preview, you may select `phase-4-deployment` and use a separate preview service. For the production service, create the Blueprint from `main` after the Phase 4 pull request has been reviewed and merged.
-3. Review the Docker Web Service named `shiksha-sahayaka-rag`. The Blueprint uses the free plan, `/health` health check, and `autoDeploy: false`.
-4. Enter the six secret values requested by Render:
-   - `SECRET_KEY`: a long random secret (generate with `python -c "import secrets; print(secrets.token_urlsafe(48))"`).
-   - `INGEST_API_KEY`: a separate strong random key for protected PDF ingestion.
-   - `GROQ_API_KEY`: your Groq API key.
-   - `QDRANT_URL` and `QDRANT_API_KEY`: your Qdrant Cloud endpoint and API key.
-   - `REDIS_URL`: the Upstash TLS Redis connection URL.
-5. Confirm the non-secret defaults in `render.yaml`, create the service, and wait for the first deploy. Render assigns `PORT`; Gunicorn binds to it automatically.
+1. Sign in to Vercel and choose **Add New → Project**.
+2. Import `Nithishb03/shiksha-sahayaka-RAG-`.
+3. Set the project root to the repository root. Vercel detects the Flask app from the root `app.py`; do not add a custom build command or output directory.
+4. For the first preview deployment, choose the `phase-4-vercel-deployment` branch. Keep the production branch set to `main`; do not merge this feature branch just to test a preview.
+5. Add the environment variables below to Preview and Production as appropriate, then deploy.
 
-The app requires all six secrets and successful Qdrant and Redis health checks before `/health` returns HTTP 200. The health response exposes only connected/degraded states, never credentials or service URLs. Render terminates HTTPS at its proxy; production enables `ProxyFix` and secure, HTTP-only, SameSite=Lax session cookies. The Docker image runs as a non-root user and has its own container health check.
+### 3. Configure Vercel environment variables
 
-### 3. Configure GitHub Actions deployment
+Add these in **Project → Settings → Environment Variables**. Add secrets to Preview and Production without committing them to GitHub.
 
-After the Render service exists, open its **Settings → Deploy Hook** section and copy the deploy-hook URL. In GitHub, open **Settings → Secrets and variables → Actions → New repository secret** and create:
+| Variable | Value |
+|---|---|
+| `FLASK_ENV` | `production` |
+| `DEBUG` | `false` |
+| `SESSION_COOKIE_SECURE` | `true` |
+| `SECRET_KEY` | A long random secret |
+| `INGEST_API_KEY` | A separate strong key for protected PDF ingestion |
+| `GROQ_API_KEY` | Your Groq API key |
+| `QDRANT_URL` | Your Qdrant Cloud HTTPS URL |
+| `QDRANT_API_KEY` | Your Qdrant API key |
+| `REDIS_URL` | Your Upstash TLS URL (`rediss://...`) |
+| `QDRANT_COLLECTION` | `shiksha_sahayaka_docs` |
+| `RETRIEVAL_SCORE_THRESHOLD` | `0.025` |
+| `MAX_UPLOAD_MB` | `4` |
+| `SITE_URL` | Your deployed Vercel URL, including `https://` |
 
-- Name: `RENDER_DEPLOY_HOOK`
-- Secret: the Render deploy-hook URL
-
-The `Deploy to Render` workflow is intentionally separate from CI. It triggers after the **CI** workflow succeeds for a push to `main`, or can be started manually with `workflow_dispatch` on `main`. Keep the production Render service linked to `main`; a service linked to the temporary feature branch will continue deploying that branch rather than future main commits. It fails with an actionable message if the secret is missing. Because `autoDeploy: false`, Render does not deploy every Git push. The deploy hook should only be enabled after the intended branch has been merged to `main` and main's CI is green. Do not put the hook URL in source code or logs.
-
-### 4. Run live smoke tests
-
-After Render reports the service as live, run this from the repository root (use the actual Render service URL and the same ingestion key configured in Render):
+Generate random secrets locally (do not paste them into chat or commit them):
 
 ```bash
-export LIVE_BASE_URL="https://YOUR-SERVICE.onrender.com"
+python -c "import secrets; print(secrets.token_urlsafe(48))"
+```
+
+Vercel sets `VERCEL=1` automatically. The app uses `/tmp` for temporary uploads and generated audio instead of trying to write into the deployed source directory. PDF upload is capped at 4 MB because Vercel Functions have a 4.5 MB request-body limit by default. Do not raise this limit unless you deliberately enable and test Vercel's larger-request-body feature or move uploads to direct object storage.
+
+The frontend CSS and JavaScript are mirrored under `public/static/` so Vercel can serve them as static assets. The original `app/static/` files remain in the Flask project for local development.
+
+### 4. Verify the deployment
+
+After Vercel finishes deploying, open the deployment URL and check that the page loads with styling and JavaScript. Then run:
+
+```bash
+export LIVE_BASE_URL="https://YOUR-PROJECT.vercel.app"
 export INGEST_API_KEY="YOUR_INGEST_API_KEY"
 python scripts/smoke_test.py
 ```
 
-The script checks that `/health` confirms Qdrant and Redis, verifies unauthenticated ingestion is rejected with HTTP 401, uploads a generated one-page PDF using the valid API key, and confirms an out-of-scope question is refused with `grounded: false`. To use your own PDF and additionally verify a grounded cited answer, run:
+The smoke test checks `/health`, verifies that unauthenticated ingestion is rejected, uploads a small generated PDF, and checks that an out-of-scope question is refused. For a grounded-answer check, use a real PDF and a question answerable from it:
 
 ```bash
 python scripts/smoke_test.py --base-url "$LIVE_BASE_URL" --ingest-api-key "$INGEST_API_KEY" --pdf ./sample.pdf --question "What is the main concept explained in this PDF?"
 ```
 
-The optional question must be answerable from the uploaded PDF. Successful ingestion requires Qdrant credentials and Cloud Inference to be correctly configured. The smoke test writes no credentials to the repository.
+A healthy `/health` response requires Redis and Qdrant to be reachable and all required production settings to be present. Successful ingestion also requires Qdrant Cloud Inference to be enabled.
 
-### 5. Deployment and merge safety
+### 5. Vercel runtime notes
 
-Keep deployment changes on a feature branch until review is complete. Open a pull request from `phase-4-deployment` into `main`, wait for the required CI checks, review the diff and Render environment variables, then merge only after approval. The deploy workflow will trigger from the successful CI run on `main`; verify the Render deployment completes and rerun the live smoke test against the production URL. This branch has not been merged into `main`.
+- Vercel runs this Flask app as a Python Function, not as a persistent Gunicorn server. The Dockerfile and Gunicorn configuration remain for container-based local/CI checks; they are not used by the Vercel deployment.
+- Function instances are stateless and may be replaced or scaled independently. Qdrant and Redis remain the persistent stores; do not rely on local files or process memory for durable data.
+- Generated TTS audio is written to the function's temporary directory. A later audio request may be routed to a different instance, so durable voice playback needs external object storage (for example, Vercel Blob) before it can be treated as production-reliable.
+- The Vercel deployment is connected to Git. Preview deployments can test feature branches; production deployments should come from `main` after review and merge. No Vercel token or deploy hook is required for the normal Git integration workflow.
+
+### 6. Merge safety
+
+Keep all Vercel changes on `phase-4-vercel-deployment` until review is complete. Open a pull request into `main`, wait for CI, review the diff, and merge only after explicit approval. This branch has not been merged into `main`.
