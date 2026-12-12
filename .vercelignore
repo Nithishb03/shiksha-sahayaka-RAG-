@@ -1,0 +1,7 @@
+tests/
+evals/
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+.git/
