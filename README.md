@@ -142,7 +142,7 @@ A healthy `/health` response requires Redis and Qdrant to be reachable and all r
 
 ### 5. Vercel runtime notes
 
-- Vercel runs this Flask app as a Python Function, not as a persistent Gunicorn server. The Dockerfile and Gunicorn configuration remain for container-based local/CI checks; they are not used by the Vercel deployment.
+- Vercel runs this Flask app as a Python Function, not as a persistent Gunicorn server. The Dockerfile and Gunicorn configuration remain for optional container-based deployments; Vercel does not use them.
 - Function instances are stateless and may be replaced or scaled independently. Qdrant and Redis remain the persistent stores; do not rely on local files or process memory for durable data.
 - Generated TTS audio is written to the function's temporary directory. A later audio request may be routed to a different instance, so durable voice playback needs external object storage (for example, Vercel Blob) before it can be treated as production-reliable.
 - The Vercel deployment is connected to Git. Preview deployments can test feature branches; production deployments should come from `main` after review and merge. No Vercel token or deploy hook is required for the normal Git integration workflow.
