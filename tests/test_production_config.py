@@ -13,7 +13,7 @@ def test_production_proxyfix_honors_render_forwarded_https_and_host(tmp_path):
         FLASK_ENV="production",
         SECRET_KEY="production-test-secret",
         INGEST_API_KEY="production-test-ingest-key",
-        GROQ_API_KEY="production-test-groq-key",
+        GEMINI_API_KEY="production-test-gemini-key",
         QDRANT_URL="https://qdrant.example.test",
         QDRANT_API_KEY="production-test-qdrant-key",
         REDIS_URL="rediss://default:password@redis.example.test:6379",

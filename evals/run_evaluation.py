@@ -50,7 +50,7 @@ def rate(numerator, denominator):
 
 
 def run_live():
-    """Evaluate the configured Qdrant corpus with the configured Groq model."""
+    """Evaluate the configured Qdrant corpus with the configured Gemini model."""
     from app.config import AppConfig
     from app.services.llm_service import LLMService
 
@@ -60,7 +60,7 @@ def run_live():
     if not rag.vector_db or not rag.vector_service.health_check():
         raise SystemExit("Live evaluation requires a reachable Qdrant collection.")
     if llm.client is None:
-        raise SystemExit("Live evaluation requires GROQ_API_KEY.")
+        raise SystemExit("Live evaluation requires GEMINI_API_KEY.")
 
     cases = json.loads(DATASET.read_text(encoding="utf-8"))["cases"]
     hits = valid = total = grounded_ok = refusals_ok = 0

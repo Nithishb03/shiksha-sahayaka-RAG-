@@ -37,7 +37,7 @@ def app(tmp_path):
         FLASK_ENV="testing",
         SECRET_KEY="test-secret-key",
         INGEST_API_KEY="test-ingest-key",
-        GROQ_API_KEY="test-groq-key",
+        GEMINI_API_KEY="test-gemini-key",
         QDRANT_URL="https://qdrant.test",
         QDRANT_API_KEY="test-qdrant-key",
         REDIS_URL="redis://localhost:6379",
