@@ -1,13 +1,11 @@
-"""Speech-to-Text Service using Groq Whisper API.
-
-Provides audio transcription via Groq's Whisper model.
-"""
+"""Speech-to-text using Gemini audio understanding."""
 
 import logging
 import mimetypes
 from pathlib import Path
 
-import requests
+from google import genai
+from google.genai import types
 
 from app.config import AppConfig
 
@@ -15,80 +13,51 @@ logger = logging.getLogger(__name__)
 
 
 class STTService:
-    """Speech-to-Text transcription service using Groq Whisper.
-
-    Transcribes audio files to text using Groq's Whisper API.
-    """
+    """Transcribe uploaded audio with Gemini; return an empty string on failure."""
 
     def __init__(self) -> None:
-        """Initialize the STT service with Groq configuration."""
         self.config = AppConfig
-
-        # Groq Whisper API endpoint
-        self._endpoint = "https://api.groq.com/openai/v1/audio/transcriptions"
-        self._headers = {
-            "Authorization": f"Bearer {self.config.GROQ_API_KEY}"
-        }
-
-        logger.info("STT Service initialized with Groq Whisper: %s",
-                    self.config.STT_MODEL)
+        self._client = (
+            genai.Client(api_key=self.config.GEMINI_API_KEY)
+            if self.config.GEMINI_API_KEY else None
+        )
+        logger.info("Gemini STT initialized (model: %s)", self.config.STT_MODEL)
 
     def transcribe(self, audio_file_path: str) -> str:
-        """Transcribe an audio file to text using Groq Whisper.
-
-        Args:
-            audio_file_path: Path to the audio file.
-
-        Returns:
-            Transcribed text string, empty on failure.
-        """
-        if not self.config.GROQ_API_KEY:
-            logger.error("GROQ_API_KEY not set, cannot transcribe")
+        if self._client is None:
+            logger.error("GEMINI_API_KEY is not set; cannot transcribe audio")
             return ""
-
+        audio_path = Path(audio_file_path)
+        if not audio_path.is_file():
+            logger.error("Audio file not found: %s", audio_file_path)
+            return ""
         try:
-            audio_path = Path(audio_file_path)
-            if not audio_path.exists():
-                logger.error("Audio file not found: %s", audio_file_path)
-                return ""
-
-            mime_type = mimetypes.guess_type(audio_path.name)[0] or "application/octet-stream"
-            with open(audio_path, "rb") as audio_file:
-                files = {"file": (audio_path.name, audio_file, mime_type)}
-                data = {
-                    "model": self.config.STT_MODEL,
-                    "response_format": self.config.STT_RESPONSE_FORMAT,
-                    "temperature": str(self.config.STT_TEMPERATURE),
-                }
-                if self.config.STT_LANGUAGE:
-                    data["language"] = self.config.STT_LANGUAGE
-                if self.config.STT_PROMPT:
-                    data["prompt"] = self.config.STT_PROMPT
-
-                response = requests.post(
-                    self._endpoint,
-                    headers=self._headers,
-                    files=files,
-                    data=data,
-                    timeout=60,
-                )
-
-            if response.status_code == 200:
-                if self.config.STT_RESPONSE_FORMAT == "text":
-                    text = response.text.strip()
-                else:
-                    result = response.json()
-                    text = result.get("text", "")
-                logger.debug("Transcription successful: %.50s...", text)
-                return text
-            else:
-                logger.error("Groq STT error %s: %s",
-                             response.status_code, response.text[:200])
-                return ""
-
-        except requests.exceptions.Timeout:
-            logger.error("Groq STT request timed out for %s", audio_file_path)
-            return ""
+            mime_type = mimetypes.guess_type(audio_path.name)[0] or "audio/webm"
+            mime_type = {
+                "video/webm": "audio/webm",
+                "video/mp4": "audio/mp4",
+                "audio/x-wav": "audio/wav",
+            }.get(mime_type, mime_type)
+            audio_bytes = audio_path.read_bytes()
+            prompt = "Transcribe the spoken words verbatim. Return only the transcription."
+            if self.config.STT_LANGUAGE:
+                prompt += f" The spoken language is {self.config.STT_LANGUAGE}."
+            if self.config.STT_PROMPT:
+                prompt += f" Context: {self.config.STT_PROMPT}"
+            response = self._client.models.generate_content(
+                model=self.config.STT_MODEL,
+                contents=[
+                    types.Part.from_text(text=prompt),
+                    types.Part.from_bytes(data=audio_bytes, mime_type=mime_type),
+                ],
+                config=types.GenerateContentConfig(
+                    temperature=self.config.STT_TEMPERATURE,
+                    max_output_tokens=8192,
+                ),
+            )
+            text = (response.text or "").strip()
+            logger.debug("Transcription successful: %.50s...", text)
+            return text
         except Exception as exc:
-            logger.error("STT transcription failed: %s", exc)
+            logger.error("Gemini transcription failed: %s", exc)
             return ""

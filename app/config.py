@@ -33,23 +33,20 @@ class AppConfig:
     ALLOWED_IMAGE_EXTENSIONS = {"jpg", "jpeg", "png", "gif", "webp"}
     MAX_IMAGE_SIZE = 3 * 1024 * 1024
 
-    GROQ_API_KEY: Optional[str] = os.getenv("GROQ_API_KEY")
-    LLM_MODEL = os.getenv("LLM_MODEL", "openai/gpt-oss-120b")
-    LLM_VISION_MODEL = os.getenv("LLM_VISION_MODEL", "qwen/qwen3.6-27b")
+    GEMINI_API_KEY: Optional[str] = os.getenv("GEMINI_API_KEY")
+    LLM_MODEL = os.getenv("LLM_MODEL", "gemini-3.8-flash")
+    LLM_VISION_MODEL = os.getenv("LLM_VISION_MODEL", LLM_MODEL)
     LLM_TEMPERATURE = float(os.getenv("LLM_TEMPERATURE", "0.3"))
     LLM_MAX_TOKENS = int(os.getenv("LLM_MAX_TOKENS", "1024"))
 
-    STT_MODEL = os.getenv("STT_MODEL", "whisper-large-v3-turbo")
-    STT_PROVIDER = os.getenv("STT_PROVIDER", "groq")
+    STT_MODEL = os.getenv("STT_MODEL", "gemini-3.8-flash")
+    STT_PROVIDER = os.getenv("STT_PROVIDER", "gemini")
     STT_LANGUAGE: Optional[str] = os.getenv("STT_LANGUAGE") or None
     STT_PROMPT: Optional[str] = os.getenv("STT_PROMPT") or None
-    STT_RESPONSE_FORMAT = os.getenv("STT_RESPONSE_FORMAT", "json")
     STT_TEMPERATURE = float(os.getenv("STT_TEMPERATURE", "0"))
-    TTS_PROVIDER = os.getenv("TTS_PROVIDER", "groq")
-    TTS_MODEL = os.getenv("TTS_MODEL", "playai-tts")
-    TTS_VOICE = os.getenv("TTS_VOICE", os.getenv("VOICE", "Fritz-PlayAI"))
-    TTS_RESPONSE_FORMAT = os.getenv("TTS_RESPONSE_FORMAT", "wav")
-    TTS_SAMPLE_RATE = int(os.getenv("TTS_SAMPLE_RATE", "48000"))
+    TTS_PROVIDER = os.getenv("TTS_PROVIDER", "gemini")
+    TTS_MODEL = os.getenv("TTS_MODEL", "gemini-3.8-flash-tts")
+    TTS_VOICE = os.getenv("TTS_VOICE", "Aoede")
     TTS_SPEED = float(os.getenv("TTS_SPEED", "1"))
 
     REDIS_URL = os.getenv("REDIS_URL")
@@ -84,16 +81,16 @@ class AppConfig:
         values = config or {
             key: getattr(cls, key)
             for key in (
-                "FLASK_ENV", "SECRET_KEY", "GROQ_API_KEY", "INGEST_API_KEY",
+                "FLASK_ENV", "SECRET_KEY", "GEMINI_API_KEY", "INGEST_API_KEY",
                 "QDRANT_URL", "QDRANT_API_KEY", "REDIS_URL",
             )
         }
         if str(values.get("FLASK_ENV", "development")).lower() == "production":
             required = (
-                "SECRET_KEY", "GROQ_API_KEY", "INGEST_API_KEY",
+                "SECRET_KEY", "GEMINI_API_KEY", "INGEST_API_KEY",
                 "QDRANT_URL", "QDRANT_API_KEY", "REDIS_URL",
             )
-            placeholders = ("replace-with-", "your-", "your_", "gsk_your_")
+            placeholders = ("replace-with-", "your-", "your_", "AIza_your_")
             missing = [
                 key for key in required
                 if not values.get(key)

@@ -116,13 +116,14 @@ class FailClosedRAGTests(unittest.TestCase):
         self.assertEqual(result.citations, [])
 
     def test_malformed_model_json_fails_closed_without_leaking_raw_text(self):
-        class FakeCompletions:
-            def create(self, **kwargs):
+        class FakeModels:
+            def generate_content(self, **kwargs):
                 return SimpleNamespace(
-                    choices=[SimpleNamespace(message=SimpleNamespace(
-                        content="NOT JSON: fabricated unsupported answer"
-                    ))],
-                    usage=SimpleNamespace(prompt_tokens=1, completion_tokens=1),
+                    text="NOT JSON: fabricated unsupported answer",
+                    usage_metadata=SimpleNamespace(
+                        prompt_token_count=1, candidates_token_count=1,
+                        cached_content_token_count=0,
+                    ),
                 )
 
         service = LLMService.__new__(LLMService)
@@ -130,9 +131,7 @@ class FailClosedRAGTests(unittest.TestCase):
             LLM_MODEL="test-model", LLM_MAX_TOKENS=100
         )
         service.prompt_manager = PromptManager()
-        service._client = SimpleNamespace(
-            chat=SimpleNamespace(completions=FakeCompletions())
-        )
+        service._client = SimpleNamespace(models=FakeModels())
         result = service.generate_rag("question", [chunk()])
         self.assertFalse(result.rag_answer.grounded)
         self.assertEqual(result.rag_answer.citations, [])

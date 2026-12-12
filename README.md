@@ -1,6 +1,6 @@
 # Shiksha Sahayaka RAG
 
-Flask-based study assistant with PDF ingestion, Groq chat/voice services, Qdrant Cloud hybrid retrieval, and Redis-backed conversation memory.
+Flask-based study assistant with PDF ingestion, Gemini chat/voice services, Qdrant Cloud hybrid retrieval, and Redis-backed conversation memory.
 
 ## Phase 1 cloud services
 
@@ -12,7 +12,7 @@ Flask-based study assistant with PDF ingestion, Groq chat/voice services, Qdrant
 ## Local setup
 
 1. Copy `.env.example` to `.env`.
-2. Keep `FLASK_ENV=development`; set `SECRET_KEY`, `INGEST_API_KEY`, `GROQ_API_KEY`, `QDRANT_URL`, `QDRANT_API_KEY`, and `REDIS_URL` to your own values.
+2. Keep `FLASK_ENV=development`; set `SECRET_KEY`, `INGEST_API_KEY`, `GEMINI_API_KEY`, `QDRANT_URL`, `QDRANT_API_KEY`, and `REDIS_URL` to your own values.
 3. Ensure Qdrant Cloud Inference is enabled. The selected dense model must be available in your cluster's region.
 4. Install and run:
 
@@ -38,7 +38,7 @@ Redis health is reported by `/health`. A successful Qdrant ingestion requires va
 
 ## Production
 
-Set `FLASK_ENV=production` and provide non-placeholder values for `SECRET_KEY`, `INGEST_API_KEY`, `GROQ_API_KEY`, `QDRANT_URL`, `QDRANT_API_KEY`, and `REDIS_URL`. Production does not fall back to ephemeral conversation memory when Redis is unavailable.
+Set `FLASK_ENV=production` and provide non-placeholder values for `SECRET_KEY`, `INGEST_API_KEY`, `GEMINI_API_KEY`, `QDRANT_URL`, `QDRANT_API_KEY`, and `REDIS_URL`. Production does not fall back to ephemeral conversation memory when Redis is unavailable.
 
 
 ## Phase 2: fail-closed answers and citations
@@ -55,4 +55,8 @@ Run focused offline tests:
 python -m unittest discover -s tests
 ```
 
-The focused tests mock retrieval and LLM responses. They do not require live Qdrant, Upstash, or Groq credentials.
+The focused tests mock retrieval and LLM responses. They do not require live Qdrant, Upstash, or Gemini credentials.
+
+## Google Gemini configuration
+
+The app uses `google-genai` for text generation, image understanding, audio transcription, and speech generation. Set `GEMINI_API_KEY` in `.env`. The default text and image model is `gemini-3.8-flash`; uploaded audio is transcribed with `gemini-3.8-flash`; speech audio is generated with `gemini-3.8-flash-tts` using the `Aoede` voice. Change `LLM_MODEL`, `LLM_VISION_MODEL`, `STT_MODEL`, `TTS_MODEL`, or `TTS_VOICE` only to a model/voice enabled for your Gemini API key.
