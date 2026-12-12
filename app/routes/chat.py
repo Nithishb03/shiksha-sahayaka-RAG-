@@ -311,7 +311,7 @@ def health_check():
         logger.warning("Qdrant health check failed.")
 
     required_config = (
-        'SECRET_KEY', 'INGEST_API_KEY', 'GROQ_API_KEY',
+        'SECRET_KEY', 'INGEST_API_KEY', 'GEMINI_API_KEY',
         'QDRANT_URL', 'QDRANT_API_KEY', 'REDIS_URL',
     )
     config_healthy = all(bool(current_app.config.get(key)) for key in required_config)
