@@ -164,5 +164,64 @@ class VectorStorePersistenceTests(unittest.TestCase):
             self.assertTrue(migrated_payload["content_fingerprint"])
 
 
+class SourcePdfFingerprintTests(unittest.TestCase):
+    def test_identical_source_reuses_index_without_refitting(self):
+        with tempfile.TemporaryDirectory() as directory:
+            service = VectorStoreService()
+            service.persist_directory = directory
+            service.store_path = Path(directory) / "tfidf_store.pkl"
+            chunks = [
+                SimpleNamespace(page_content="photosynthesis converts sunlight into energy", metadata={"page": 1}),
+                SimpleNamespace(page_content="plant roots absorb water", metadata={"page": 2}),
+            ]
+            first = service.create_and_save_db(
+                chunks,
+                document_name="biology.pdf",
+                source_fingerprint="same-pdf-sha256",
+            )
+            original_matrix = first.matrix.copy()
+
+            with patch.object(TfidfVectorizer, "fit_transform", side_effect=AssertionError("must reuse saved index")):
+                duplicate = service.load_existing_source(
+                    "same-pdf-sha256",
+                    document_name="renamed-biology.pdf",
+                )
+
+            self.assertIsNotNone(duplicate)
+            self.assertTrue(duplicate.ingestion_skipped)
+            self.assertEqual(duplicate.document_name, "renamed-biology.pdf")
+            self.assertEqual(duplicate.source_fingerprint, "same-pdf-sha256")
+            self.assertEqual((duplicate.matrix != original_matrix).nnz, 0)
+            loaded = service.load_existing_db()
+            self.assertEqual(loaded.source_fingerprint, "same-pdf-sha256")
+            self.assertEqual(loaded.document_name, "renamed-biology.pdf")
+
+    def test_different_source_fingerprint_requires_normal_ingestion(self):
+        with tempfile.TemporaryDirectory() as directory:
+            service = VectorStoreService()
+            service.persist_directory = directory
+            service.store_path = Path(directory) / "tfidf_store.pkl"
+            chunks = [SimpleNamespace(page_content="photosynthesis converts sunlight into energy", metadata={})]
+            service.create_and_save_db(chunks, source_fingerprint="first-file")
+
+            self.assertIsNone(service.load_existing_source("different-file"))
+
+    def test_file_fingerprint_reads_exact_bytes(self):
+        with tempfile.TemporaryDirectory() as directory:
+            first_path = Path(directory) / "first.pdf"
+            second_path = Path(directory) / "second.pdf"
+            changed_path = Path(directory) / "changed.pdf"
+            first_path.write_bytes(b"%PDF-1.7 sample bytes")
+            second_path.write_bytes(b"%PDF-1.7 sample bytes")
+            changed_path.write_bytes(b"%PDF-1.7 changed bytes")
+
+            first_hash = VectorStoreService.fingerprint_file(str(first_path), block_size=4)
+            second_hash = VectorStoreService.fingerprint_file(str(second_path), block_size=7)
+            changed_hash = VectorStoreService.fingerprint_file(str(changed_path), block_size=5)
+
+            self.assertEqual(first_hash, second_hash)
+            self.assertNotEqual(first_hash, changed_hash)
+
+
 if __name__ == "__main__":
     unittest.main()
