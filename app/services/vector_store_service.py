@@ -159,11 +159,22 @@ class WeaviateVectorStoreService:
                     "doc_version": str(metadata.get("doc_version", metadata["doc_id"])),
                 }
                 try:
-                    collection.data.insert(
-                        uuid=uuid.UUID(object_id),
-                        properties=properties,
-                        vector=vector,
-                    )
+                    object_uuid = uuid.UUID(object_id)
+                    if collection.data.exists(object_uuid):
+                        # Deterministic chunk IDs make ingestion idempotent:
+                        # re-uploading a partially or fully indexed PDF updates
+                        # its existing chunk instead of failing with HTTP 422.
+                        collection.data.replace(
+                            uuid=object_uuid,
+                            properties=properties,
+                            vector=vector,
+                        )
+                    else:
+                        collection.data.insert(
+                            uuid=object_uuid,
+                            properties=properties,
+                            vector=vector,
+                        )
                 except Exception as exc:
                     # Surface the server response from Weaviate without logging
                     # document contents, vectors, or credentials.
