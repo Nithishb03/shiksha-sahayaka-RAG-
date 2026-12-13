@@ -244,7 +244,7 @@ def admin_logout():
 @chat_bp.route('/ingest', methods=['POST'])
 @require_ingest_auth
 def ingest_documents():
-    """Ingest a PDF into Qdrant Cloud with deterministic chunk IDs."""
+    """Ingest a PDF into Weaviate Cloud with deterministic chunk IDs."""
     if 'file' not in request.files:
         return jsonify({'error': 'No file provided.'}), 400
     uploaded = request.files['file']
@@ -257,7 +257,7 @@ def ingest_documents():
         with temporary_upload(uploaded) as (upload_path, filename):
             from app.services.document_loader import DocumentLoaderService
             from app.services.text_splitter_service import TextSplitterService
-            from app.services.vector_store_service import QdrantVectorStoreService
+            from app.services.vector_store_service import WeaviateVectorStoreService
 
             pages = DocumentLoaderService.load_single_pdf(
                 upload_path, source_name=filename
@@ -268,7 +268,7 @@ def ingest_documents():
                     'error': 'No readable text was found in this PDF. Scanned PDFs require OCR.'
                 }), 400
 
-            vector_store = QdrantVectorStoreService()
+            vector_store = WeaviateVectorStoreService()
             vector_store.create_and_save_db(chunks, document_name=filename)
             rag_service = getattr(current_app, 'rag_service', None)
             if rag_service:
@@ -287,9 +287,9 @@ def ingest_documents():
     except ValueError as exc:
         return jsonify({'error': str(exc)}), 400
     except Exception:
-        current_app.logger.exception('Qdrant document ingestion failed')
+        current_app.logger.exception('Weaviate document ingestion failed')
         return jsonify({
-            'error': 'Document ingestion failed. Check Qdrant configuration and Cloud Inference.'
+            'error': 'Document ingestion failed. Check Weaviate credentials and Gemini embedding configuration.'
         }), 500
 
 
@@ -297,7 +297,7 @@ def ingest_documents():
 def health_check():
     """Return dependency/configuration status without leaking internal details."""
     redis_healthy = False
-    qdrant_healthy = False
+    weaviate_healthy = False
     try:
         redis_healthy = bool(current_app.memory_service.health_check())
     except Exception:
@@ -312,7 +312,7 @@ def health_check():
 
     required_config = (
         'SECRET_KEY', 'INGEST_API_KEY', 'GEMINI_API_KEY',
-        'QDRANT_URL', 'QDRANT_API_KEY', 'REDIS_URL',
+        'WEAVIATE_URL', 'WEAVIATE_API_KEY', 'REDIS_URL',
     )
     config_healthy = all(bool(current_app.config.get(key)) for key in required_config)
     healthy = redis_healthy and qdrant_healthy and config_healthy
