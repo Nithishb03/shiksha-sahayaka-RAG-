@@ -70,7 +70,7 @@ class AppConfig:
         if str(values.get("FLASK_ENV", "development")).lower() == "production":
             required = (
                 "SECRET_KEY", "GEMINI_API_KEY", "INGEST_API_KEY",
-                "WEAVIATE_URL", "WEAVIATE_API_KEY", "REDIS_URL",
+                "WEAVIATE_URL", "WEAVIATE_API_KEY",
             )
             placeholders = ("replace-with-", "your-", "your_", "AIza_your_")
             missing = [
