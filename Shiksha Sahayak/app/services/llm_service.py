@@ -123,8 +123,14 @@ class LLMService:
 
         for index, candidate in enumerate(models):
             try:
+                candidate_config = config
+                if candidate.startswith("gemini-4-") and hasattr(config, "model_dump"):
+                    # Gemini 4 models reject the legacy temperature parameter.
+                    config_values = config.model_dump(exclude_none=True)
+                    config_values.pop("temperature", None)
+                    candidate_config = types.GenerateContentConfig(**config_values)
                 response = self._client.models.generate_content(
-                    model=candidate, contents=contents, config=config
+                    model=candidate, contents=contents, config=candidate_config
                 )
                 if index:
                     logger.warning(
