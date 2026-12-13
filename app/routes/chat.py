@@ -128,7 +128,8 @@ def chat():
                 # Process the transcribed text
                 response_data = _process_text_query(
                     session_id, transcription,
-                    llm_service, memory_service, tts_service
+                    llm_service, memory_service, tts_service,
+                    generate_audio=True,
                 )
                 response_data['transcription'] = transcription
                 return jsonify(response_data)
@@ -340,6 +341,7 @@ def _process_text_query(
     llm_service,
     memory_service,
     tts_service,
+    generate_audio: bool = False,
 ) -> Dict:
     """Answer text/voice questions only from verified retrieved evidence."""
     rag_service = getattr(current_app, 'rag_service', None)
@@ -358,9 +360,9 @@ def _process_text_query(
     memory_service.add_to_conversation(session_id, 'user', user_text)
     memory_service.add_to_conversation(session_id, 'assistant', response_text)
 
-    # Text chat should return immediately after the grounded answer. TTS was
-    # generating audio on every message, adding a second model call and latency.
-    # Audio replies remain available on the dedicated audio-input flow.
+    # Avoid a second Gemini call for ordinary text chat. Audio input can still
+    # request a spoken response explicitly through this internal flag.
+    voice_filename = tts_service.synthesize(response_text) if generate_audio else None
     result: Dict = {
         'text': response_text,
         'citations': [citation.model_dump() for citation in answer.citations],
@@ -374,4 +376,6 @@ def _process_text_query(
             'completion_tokens': getattr(llm_result, 'completion_tokens', 0),
         },
     }
+    if voice_filename:
+        result['voice'] = f'/audio/{voice_filename}'
     return result
