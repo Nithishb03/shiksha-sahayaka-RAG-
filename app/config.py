@@ -33,7 +33,11 @@ class AppConfig:
     MAX_IMAGE_SIZE = 3 * 1024 * 1024
 
     GEMINI_API_KEY: Optional[str] = os.getenv("GEMINI_API_KEY")
-    LLM_MODEL = os.getenv("LLM_MODEL", "gemini-3.5-flash-lite")
+    LLM_MODEL = os.getenv("LLM_MODEL", "gemini-3.8-flash")
+    LLM_FALLBACK_MODELS = tuple(
+        model.strip() for model in os.getenv("LLM_FALLBACK_MODELS", "gemini-4-hydrogen").split(",")
+        if model.strip() and model.strip() != LLM_MODEL
+    )
     LLM_VISION_MODEL = os.getenv("LLM_VISION_MODEL", LLM_MODEL)
     LLM_TEMPERATURE = float(os.getenv("LLM_TEMPERATURE", "0.3"))
     LLM_MAX_TOKENS = int(os.getenv("LLM_MAX_TOKENS", "1536"))
@@ -52,6 +56,10 @@ class AppConfig:
     WEAVIATE_API_KEY = os.getenv("WEAVIATE_API_KEY")
     WEAVIATE_COLLECTION = os.getenv("WEAVIATE_COLLECTION", "ShikshaSahayakaDocs")
     EMBEDDING_MODEL = os.getenv("EMBEDDING_MODEL", "gemini-embedding-001")
+    EMBEDDING_FALLBACK_MODELS = tuple(
+        model.strip() for model in os.getenv("EMBEDDING_FALLBACK_MODELS", "gemini-embedding-2").split(",")
+        if model.strip() and model.strip() != EMBEDDING_MODEL
+    )
     EMBEDDING_DIMENSIONS = int(os.getenv("EMBEDDING_DIMENSIONS", "768"))
     # Cosine similarity is 1 - Weaviate cosine distance; calibrate on real queries.
     RETRIEVAL_SCORE_THRESHOLD = float(os.getenv("RETRIEVAL_SCORE_THRESHOLD", "0.35"))
