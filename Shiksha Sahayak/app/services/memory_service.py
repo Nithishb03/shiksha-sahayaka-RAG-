@@ -52,7 +52,15 @@ class MemoryService:
             if self.config.REDIS_SSL:
                 connection_params['ssl'] = True
 
-            self._client = redis.Redis(**connection_params)
+            if self.config.REDIS_URL:
+                self._client = redis.Redis.from_url(
+                    self.config.REDIS_URL,
+                    decode_responses=True,
+                    socket_connect_timeout=1,
+                    socket_timeout=1,
+                )
+            else:
+                self._client = redis.Redis(**connection_params)
             self._client.ping()
             self._redis_available = True
             logger.info("Connected to Redis at %s:%s",
