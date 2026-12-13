@@ -36,7 +36,7 @@ class AppConfig:
     LLM_MODEL = os.getenv("LLM_MODEL", "gemini-3.8-flash")
     LLM_FALLBACK_MODELS = tuple(
         model.strip() for model in os.getenv("LLM_FALLBACK_MODELS", "gemini-4-hydrogen").split(",")
-        if model.strip() and model.strip() != LLM_MODEL
+        if model.strip() and model.strip() != os.getenv("LLM_MODEL", "gemini-3.8-flash")
     )
     LLM_VISION_MODEL = os.getenv("LLM_VISION_MODEL", LLM_MODEL)
     LLM_TEMPERATURE = float(os.getenv("LLM_TEMPERATURE", "0.3"))
@@ -58,7 +58,7 @@ class AppConfig:
     EMBEDDING_MODEL = os.getenv("EMBEDDING_MODEL", "gemini-embedding-001")
     EMBEDDING_FALLBACK_MODELS = tuple(
         model.strip() for model in os.getenv("EMBEDDING_FALLBACK_MODELS", "gemini-embedding-2").split(",")
-        if model.strip() and model.strip() != EMBEDDING_MODEL
+        if model.strip() and model.strip() != os.getenv("EMBEDDING_MODEL", "gemini-embedding-001")
     )
     EMBEDDING_DIMENSIONS = int(os.getenv("EMBEDDING_DIMENSIONS", "768"))
     # Cosine similarity is 1 - Weaviate cosine distance; calibrate on real queries.
