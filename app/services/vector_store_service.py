@@ -1,63 +1,91 @@
-"""Qdrant Cloud hybrid vector store using server-side inference only."""
+"""Weaviate Cloud vector store with Gemini-generated embeddings."""
 import logging
 import uuid
 from typing import List
 
-from qdrant_client import QdrantClient, models
+import weaviate
+from google import genai
+from google.genai import types
+from weaviate.classes.config import Configure, DataType, Property
+from weaviate.classes.init import Auth
+from weaviate.classes.query import MetadataQuery
 
 from app.config import AppConfig
 
 logger = logging.getLogger(__name__)
 
 
-class QdrantVectorStoreService:
-    """Dense semantic + sparse BM25 retrieval fused with Reciprocal Rank Fusion."""
+class WeaviateVectorStoreService:
+    """Store document chunks in Weaviate and retrieve them with cosine similarity."""
 
-    def __init__(self, client=None):
+    def __init__(self, client=None, embedding_client=None):
         self.config = AppConfig
         self.document_name = None
         self.client = client
-        if self.client is None and self.config.QDRANT_URL and self.config.QDRANT_API_KEY:
-            self.client = QdrantClient(
-                url=self.config.QDRANT_URL,
-                api_key=self.config.QDRANT_API_KEY,
-                cloud_inference=True,
-                timeout=30,
+        self.embedding_client = embedding_client
+        if self.embedding_client is None and self.config.GEMINI_API_KEY:
+            self.embedding_client = genai.Client(api_key=self.config.GEMINI_API_KEY)
+        if (
+            self.client is None
+            and self.config.WEAVIATE_URL
+            and self.config.WEAVIATE_API_KEY
+        ):
+            self.client = weaviate.connect_to_weaviate_cloud(
+                cluster_url=self.config.WEAVIATE_URL,
+                auth_credentials=Auth.api_key(self.config.WEAVIATE_API_KEY),
             )
 
     @property
     def configured(self):
-        return self.client is not None
+        return self.client is not None and self.embedding_client is not None
+
+    def _embed(self, texts, task_type):
+        if not self.embedding_client:
+            raise RuntimeError("Gemini embeddings are not configured.")
+        response = self.embedding_client.models.embed_content(
+            model=self.config.EMBEDDING_MODEL,
+            contents=texts,
+            config=types.EmbedContentConfig(
+                task_type=task_type,
+                output_dimensionality=self.config.EMBEDDING_DIMENSIONS,
+            ),
+        )
+        embeddings = [
+            list(item.values or []) for item in (response.embeddings or [])
+        ]
+        if len(embeddings) != len(texts) or any(
+            len(vector) != self.config.EMBEDDING_DIMENSIONS for vector in embeddings
+        ):
+            raise RuntimeError("Gemini returned an unexpected embedding response.")
+        return embeddings
 
     def _ensure_collection(self, collection_name=None):
         if not self.client:
-            raise RuntimeError("Qdrant is not configured. Set QDRANT_URL and QDRANT_API_KEY.")
-        name = collection_name or self.config.QDRANT_COLLECTION
-        if not self.client.collection_exists(name):
-            self.client.create_collection(
-                collection_name=name,
-                vectors_config={
-                    "dense": models.VectorParams(
-                        size=384,
-                        distance=models.Distance.COSINE,
-                    )
-                },
-                sparse_vectors_config={
-                    "bm25": models.SparseVectorParams(
-                        modifier=models.Modifier.IDF
-                    )
-                },
+            raise RuntimeError("Weaviate is not configured. Set WEAVIATE_URL and WEAVIATE_API_KEY.")
+        name = collection_name or self.config.WEAVIATE_COLLECTION
+        if not self.client.collections.exists(name):
+            self.client.collections.create(
+                name=name,
+                vector_config=Configure.Vectors.self_provided(),
+                properties=[
+                    Property(name="text", data_type=DataType.TEXT),
+                    Property(name="doc_id", data_type=DataType.TEXT),
+                    Property(name="chunk_id", data_type=DataType.TEXT),
+                    Property(name="source_name", data_type=DataType.TEXT),
+                    Property(name="page_number", data_type=DataType.INT),
+                    Property(name="doc_version", data_type=DataType.TEXT),
+                ],
             )
+        return self.client.collections.get(name)
 
     def health_check(self) -> bool:
-        """Verify live Qdrant connectivity without exposing connection details."""
-        if not self.client:
+        """Check Weaviate connectivity and required Gemini embedding configuration."""
+        if not self.client or not self.embedding_client:
             return False
         try:
-            self.client.get_collections()
-            return True
+            return bool(self.client.is_ready())
         except Exception as exc:
-            logger.warning("Qdrant health check failed (%s)", type(exc).__name__)
+            logger.warning("Weaviate health check failed (%s)", type(exc).__name__)
             return False
 
     def create_and_save_db(
@@ -68,9 +96,8 @@ class QdrantVectorStoreService:
     ):
         if not chunks:
             raise ValueError("No readable text chunks were supplied.")
-        collection = collection_name or self.config.QDRANT_COLLECTION
-        self._ensure_collection(collection)
-        points = []
+        collection = self._ensure_collection(collection_name)
+        prepared = []
         for chunk in chunks:
             text = getattr(chunk, "page_content", "") or ""
             if not text.strip():
@@ -79,99 +106,73 @@ class QdrantVectorStoreService:
             chunk_id = metadata.get("chunk_id")
             if not chunk_id:
                 raise ValueError("Every chunk must have a deterministic chunk_id.")
-            point_id = str(uuid.uuid5(uuid.NAMESPACE_URL, chunk_id))
-            payload = {
-                "text": text,
-                "doc_id": metadata["doc_id"],
-                "chunk_id": chunk_id,
-                "source_name": metadata.get("source_name", document_name or "uploaded.pdf"),
-                "page_number": int(metadata["page_number"]),
-                "doc_version": metadata.get("doc_version", metadata["doc_id"]),
-            }
-            points.append(
-                models.PointStruct(
-                    id=point_id,
-                    vector={
-                        "dense": models.Document(
-                            text=text, model=self.config.QDRANT_DENSE_MODEL
-                        ),
-                        "bm25": models.Document(
-                            text=text, model=self.config.QDRANT_SPARSE_MODEL
-                        ),
-                    },
-                    payload=payload,
-                )
-            )
-
-        if not points:
+            prepared.append((text, metadata, str(uuid.uuid5(uuid.NAMESPACE_URL, chunk_id))))
+        if not prepared:
             raise ValueError("No readable text was found in this PDF.")
-        for start in range(0, len(points), 32):
-            self.client.upsert(
-                collection_name=collection,
-                points=points[start : start + 32],
-                wait=True,
+
+        for start in range(0, len(prepared), 16):
+            batch = prepared[start : start + 16]
+            vectors = self._embed(
+                [item[0] for item in batch], task_type="RETRIEVAL_DOCUMENT"
             )
+            for (text, metadata, object_id), vector in zip(batch, vectors):
+                properties = {
+                    "text": text,
+                    "doc_id": str(metadata["doc_id"]),
+                    "chunk_id": str(metadata["chunk_id"]),
+                    "source_name": str(metadata.get("source_name", document_name or "uploaded.pdf")),
+                    "page_number": int(metadata["page_number"]),
+                    "doc_version": str(metadata.get("doc_version", metadata["doc_id"])),
+                }
+                collection.data.insert(
+                    uuid=object_id,
+                    properties=properties,
+                    vector=vector,
+                )
+
         self.document_name = document_name
-        logger.info("Upserted %d deterministic chunks to Qdrant", len(points))
+        logger.info("Stored %d deterministic chunks in Weaviate", len(prepared))
         return self
 
     def load_existing_db(self, collection_name: str = None):
         if not self.client:
             return None
         try:
-            self._ensure_collection(collection_name)
-            return self
+            return self._ensure_collection(collection_name) and self
         except Exception as exc:
-            logger.warning("Qdrant collection unavailable (%s)", type(exc).__name__)
+            logger.warning("Weaviate collection unavailable (%s)", type(exc).__name__)
             return None
 
     def similarity_search(self, query: str, k: int = 3, min_score: float = None):
-        if not self.client or not query or not query.strip():
+        if not self.client or not self.embedding_client or not query or not query.strip():
             return []
-        if min_score is None:
-            min_score = self.config.RETRIEVAL_SCORE_THRESHOLD
-        self._ensure_collection()
-        result = self.client.query_points(
-            collection_name=self.config.QDRANT_COLLECTION,
-            prefetch=[
-                models.Prefetch(
-                    query=models.Document(
-                        text=query, model=self.config.QDRANT_DENSE_MODEL
-                    ),
-                    using="dense",
-                    limit=max(k * 3, 10),
-                ),
-                models.Prefetch(
-                    query=models.Document(
-                        text=query, model=self.config.QDRANT_SPARSE_MODEL
-                    ),
-                    using="bm25",
-                    limit=max(k * 3, 10),
-                ),
-            ],
-            query=models.FusionQuery(fusion=models.Fusion.RRF),
+        collection = self._ensure_collection()
+        vector = self._embed([query], task_type="RETRIEVAL_QUERY")[0]
+        result = collection.query.near_vector(
+            near_vector=vector,
             limit=k,
-            with_payload=True,
+            return_metadata=MetadataQuery(distance=True),
         )
         matches = []
-        for point in result.points:
-            payload = point.payload or {}
-            score = float(point.score or 0.0)
-            if score < min_score:
+        for obj in result.objects:
+            properties = obj.properties or {}
+            distance = getattr(obj.metadata, "distance", None)
+            if distance is None:
                 continue
-            matches.append(
-                {
-                    "chunk_id": payload.get("chunk_id"),
-                    "text": payload.get("text", ""),
-                    "score": score,
-                    "source_name": payload.get("source_name"),
-                    "page_number": payload.get("page_number"),
-                    "doc_id": payload.get("doc_id"),
-                    "doc_version": payload.get("doc_version"),
-                }
-            )
+            score = 1.0 - float(distance)
+            if min_score is not None and score < float(min_score):
+                continue
+            matches.append({
+                "chunk_id": properties.get("chunk_id"),
+                "text": properties.get("text", ""),
+                "score": score,
+                "source_name": properties.get("source_name"),
+                "page_number": properties.get("page_number"),
+                "doc_id": properties.get("doc_id"),
+                "doc_version": properties.get("doc_version"),
+            })
         return matches
 
 
-# Keep the old import name working for any external callers during migration.
-VectorStoreService = QdrantVectorStoreService
+# Preserve the prior service import name for internal callers during migration.
+VectorStoreService = WeaviateVectorStoreService
