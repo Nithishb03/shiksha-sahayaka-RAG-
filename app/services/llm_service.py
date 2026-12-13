@@ -125,7 +125,10 @@ class LLMService:
                 completion_tokens=completion,
             )
         except Exception as exc:
-            logger.error("Gemini generation failed [session: %s]: %s", session_id, exc)
+            logger.error(
+                "Gemini generation failed [session: %s] (%s): %s",
+                session_id, type(exc).__name__, str(exc)[:1200],
+            )
             return LLMResult(
                 text="I apologize, but I'm experiencing a temporary issue. Please try again in a moment."
             )
@@ -136,7 +139,7 @@ class LLMService:
         retrieved_chunks: List[Dict],
         session_id: Optional[str] = None,
     ) -> LLMResult:
-        """Generate schema-constrained JSON; invalid output always fails closed."""
+        """Generate JSON; validate all fields and citations locally before returning."""
         if RAGAnswer is None:
             return LLMResult(text="Document-grounded answers are not available in this version.")
         refusal = RAGAnswer(
@@ -162,8 +165,10 @@ class LLMService:
                     system_instruction=system_instruction,
                     temperature=0,
                     max_output_tokens=self.config.LLM_MAX_TOKENS,
+                    # JSON mode is broadly supported. Pydantic validation below
+                    # enforces the complete schema without sending unsupported
+                    # JSON-Schema constraints to the Gemini API.
                     response_mime_type="application/json",
-                    response_schema=RAGAnswer,
                 ),
             )
             answer = RAGAnswer.model_validate_json(response.text or "")
@@ -177,8 +182,8 @@ class LLMService:
             )
         except Exception as exc:
             logger.warning(
-                "Gemini RAG response rejected [session: %s] (%s)",
-                session_id, type(exc).__name__,
+                "Gemini RAG response rejected [session: %s] (%s): %s",
+                session_id, type(exc).__name__, str(exc)[:1200],
             )
             return LLMResult(text=refusal.answer, rag_answer=refusal)
 
@@ -218,5 +223,8 @@ class LLMService:
                 completion_tokens=completion,
             )
         except Exception as exc:
-            logger.error("Gemini image analysis failed [session: %s]: %s", session_id, exc)
+            logger.error(
+                "Gemini image analysis failed [session: %s] (%s): %s",
+                session_id, type(exc).__name__, str(exc)[:1200],
+            )
             return LLMResult(text="I could not analyze the image. Please try again.")
