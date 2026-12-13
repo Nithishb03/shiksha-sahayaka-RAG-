@@ -296,13 +296,7 @@ def ingest_documents():
 @chat_bp.route('/health', methods=['GET'])
 def health_check():
     """Return dependency/configuration status without leaking internal details."""
-    redis_healthy = False
     weaviate_healthy = False
-    try:
-        redis_healthy = bool(current_app.memory_service.health_check())
-    except Exception:
-        logger.warning("Redis health check failed.")
-
     try:
         rag_service = getattr(current_app, 'rag_service', None)
         vector_service = getattr(rag_service, 'vector_service', None)
@@ -312,14 +306,14 @@ def health_check():
 
     required_config = (
         'SECRET_KEY', 'INGEST_API_KEY', 'GEMINI_API_KEY',
-        'WEAVIATE_URL', 'WEAVIATE_API_KEY', 'REDIS_URL',
+        'WEAVIATE_URL', 'WEAVIATE_API_KEY',
     )
     config_healthy = all(bool(current_app.config.get(key)) for key in required_config)
-    healthy = redis_healthy and weaviate_healthy and config_healthy
+    healthy = weaviate_healthy and config_healthy
     return jsonify({
         'status': 'healthy' if healthy else 'degraded',
-        'redis': 'connected' if redis_healthy else 'disconnected',
         'weaviate': 'connected' if weaviate_healthy else 'disconnected',
+        'conversation_memory': 'ephemeral',
         'configuration': 'complete' if config_healthy else 'incomplete',
         'timestamp': datetime.now(timezone.utc).isoformat(),
     }), (200 if healthy else 503)
