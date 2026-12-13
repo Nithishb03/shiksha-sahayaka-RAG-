@@ -25,15 +25,14 @@ def strip_markdown(text: str) -> str:
     """Remove common Markdown formatting from model output."""
     if not text:
         return text
-    text = re.sub(r'\\*\\*(.+?)\\*\\*', r'\1', text)
-    text = re.sub(r'(?<!\\*)\\*(?!\\*)(.+?)(?<!\\*)\\*(?!\\*)', r'\1', text)
+    text = re.sub(r'\*\*(.+?)\*\*', r'\1', text)
+    text = re.sub(r'(?<!\*)\*(?!\*)(.+?)(?<!\*)\*(?!\*)', r'\1', text)
     text = re.sub(r'__(.+?)__', r'\1', text)
-    text = re.sub(r'(?<!_)_(?!_)(.+?)(?<!_)_(?!_)(.+?)', r'\1', text)
-    text = re.sub(r'^#{1,6}\\s+', '', text, flags=re.MULTILINE)
-    text = re.sub(r'`([^`\\n]+)`', r'\1', text)
-    text = re.sub(r'```[\\s\\S]*?```', '', text)
+    text = re.sub(r'(?<!_)_(?!_)(.+?)(?<!_)_(?!_)', r'\1', text)
+    text = re.sub(r'^#{1,6}\s+', '', text, flags=re.MULTILINE)
+    text = re.sub(r'`([^`\n]+)`', r'\1', text)
+    text = re.sub(r'```[\s\S]*?```', '', text)
     return text.strip()
-
 
 @dataclass
 class LLMResult:
