@@ -1,7 +1,6 @@
 """Application configuration loaded from environment variables."""
 import os
 from typing import Optional
-from urllib.parse import unquote, urlparse
 
 
 def _as_bool(value, default=False):
@@ -49,22 +48,6 @@ class AppConfig:
     TTS_VOICE = os.getenv("TTS_VOICE", "Aoede")
     TTS_SPEED = float(os.getenv("TTS_SPEED", "1"))
 
-    REDIS_URL = os.getenv("REDIS_URL")
-    _redis = urlparse(REDIS_URL) if REDIS_URL else None
-    REDIS_HOST = os.getenv("REDIS_HOST") or (_redis.hostname if _redis else "localhost")
-    REDIS_PORT = int(os.getenv("REDIS_PORT") or (_redis.port if _redis and _redis.port else 6379))
-    REDIS_USERNAME = os.getenv("REDIS_USERNAME") or (
-        unquote(_redis.username) if _redis and _redis.username else None
-    ) or os.getenv("USERNAME")
-    REDIS_PASSWORD = os.getenv("REDIS_PASSWORD") or (
-        unquote(_redis.password) if _redis and _redis.password else None
-    ) or os.getenv("PASSWORD")
-    REDIS_SSL = _as_bool(
-        os.getenv("REDIS_SSL"),
-        bool(_redis and _redis.scheme == "rediss") if _redis else False,
-    )
-    REDIS_SESSION_TTL = int(os.getenv("REDIS_SESSION_TTL", "3600"))
-
     WEAVIATE_URL = os.getenv("WEAVIATE_URL")
     WEAVIATE_API_KEY = os.getenv("WEAVIATE_API_KEY")
     WEAVIATE_COLLECTION = os.getenv("WEAVIATE_COLLECTION", "ShikshaSahayakaDocs")
@@ -81,7 +64,7 @@ class AppConfig:
             key: getattr(cls, key)
             for key in (
                 "FLASK_ENV", "SECRET_KEY", "GEMINI_API_KEY", "INGEST_API_KEY",
-                "WEAVIATE_URL", "WEAVIATE_API_KEY", "REDIS_URL",
+                "WEAVIATE_URL", "WEAVIATE_API_KEY",
             )
         }
         if str(values.get("FLASK_ENV", "development")).lower() == "production":
