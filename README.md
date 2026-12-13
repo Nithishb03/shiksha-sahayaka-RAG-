@@ -1,6 +1,6 @@
 # Shiksha Sahayaka RAG
 
-Flask-based study assistant with PDF ingestion, Gemini chat/voice services, Qdrant Cloud hybrid retrieval, and Redis-backed conversation memory.
+Flask-based study assistant with PDF ingestion, Gemini chat/voice services, Weaviate Cloud vector retrieval with Gemini embeddings, and best-effort in-process conversation memory.
 
 ## Local setup
 
@@ -24,7 +24,7 @@ Qdrant Cloud stores document chunks and metadata. Dense and sparse retrieval are
 
 ## Phase 2: fail-closed answers and citations
 
-Text and voice questions use document-grounded retrieval. If Qdrant is unavailable, retrieval is empty, or no result reaches `RETRIEVAL_SCORE_THRESHOLD`, the API refuses instead of falling back to a general text answer. The default threshold is `0.025` and should be calibrated against real documents and questions.
+Text and voice questions use document-grounded retrieval. If Weaviate is unavailable, retrieval is empty, or no result reaches `RETRIEVAL_SCORE_THRESHOLD`, the API refuses instead of falling back to a general text answer. The default threshold is `0.025` and should be calibrated against real documents and questions.
 
 Grounded responses use the `RAGAnswer` Pydantic schema. Every citation must refer to a retrieved chunk and contain a supporting quote. Document IDs, filenames, and page numbers are hydrated from retrieved metadata. Invalid JSON, invented chunk IDs, and unsupported quotes fail closed. The quote verifier tolerates whitespace differences introduced by PDF extraction while still requiring the normalized quote to occur in the retrieved passage.
 
@@ -58,7 +58,7 @@ The offline evaluation uses the real `RAGService` and citation verifier with det
 
 ### Optional live evaluation
 
-Live evaluation is deliberately not enabled by default. Set `RUN_LIVE_EVALS=true` only after configuring a real document corpus, Qdrant, and Gemini credentials and implementing/choosing a corpus-specific live evaluation adapter. The current harness exits with an explicit message rather than silently sending requests to paid services. A future live adapter may add RAGAS or an LLM judge for faithfulness, with explicit cost controls.
+Live evaluation is deliberately not enabled by default. Set `RUN_LIVE_EVALS=true` only after configuring a real document corpus, Weaviate, and Gemini credentials and implementing/choosing a corpus-specific live evaluation adapter. The current harness exits with an explicit message rather than silently sending requests to paid services. A future live adapter may add RAGAS or an LLM judge for faithfulness, with explicit cost controls.
 
 ## API smoke checks
 
@@ -69,19 +69,19 @@ curl -s -X POST http://localhost:5000/ingest \\
   -F "file=@./sample.pdf"
 ```
 
-A healthy status requires both Qdrant and Redis connectivity. Successful PDF ingestion requires valid Qdrant Cloud credentials and enabled Cloud Inference.
+A healthy status requires Weaviate and Gemini embedding connectivity. Successful PDF ingestion requires valid Weaviate and Gemini credentials.
 
 ## Production configuration
 
-Set `FLASK_ENV=production` and provide non-placeholder values for `SECRET_KEY`, `INGEST_API_KEY`, `GEMINI_API_KEY`, `QDRANT_URL`, `QDRANT_API_KEY`, and `REDIS_URL`. Production does not silently fall back to ephemeral conversation memory when Redis is unavailable.
+Set `FLASK_ENV=production` and provide non-placeholder values for `SECRET_KEY`, `INGEST_API_KEY`, `GEMINI_API_KEY`, `WEAVIATE_URL` and `WEAVIATE_API_KEY`. Production does not silently fall back to ephemeral conversation memory when Redis is unavailable.
 
 
-## Production Deployment (Vercel + Qdrant Cloud + Upstash Redis)
+## Production Deployment (Vercel + Weaviate Cloud + Gemini)
 
 ### 1. Create the external services
 
-- **Qdrant Cloud:** Create a cluster, copy its HTTPS cluster URL and API key, and enable Qdrant Cloud Inference for the dense and sparse models configured in this project. Keep the collection name as `shiksha_sahayaka_docs`.
-- **Upstash Redis:** Create a Redis database. Copy its TLS connection URL (`rediss://...`) into `REDIS_URL`.
+- **Weaviate Cloud:** Create a Free database, copy its REST endpoint and admin API key, and use the collection name `ShikshaSahayakaDocs`.
+- **Gemini embeddings:** The existing Gemini API key is also used to create document and query embeddings with `gemini-embedding-001`.
 - **Gemini:** Create a Gemini API key in Google AI Studio and set it as `GEMINI_API_KEY`.
 
 ### 2. Import the GitHub repository into Vercel
@@ -104,11 +104,12 @@ Add these in **Project → Settings → Environment Variables**. Add secrets to 
 | `SECRET_KEY` | A long random secret |
 | `INGEST_API_KEY` | A separate strong key for protected PDF ingestion |
 | `GEMINI_API_KEY` | Your Google Gemini API key |
-| `QDRANT_URL` | Your Qdrant Cloud HTTPS URL |
-| `QDRANT_API_KEY` | Your Qdrant API key |
-| `REDIS_URL` | Your Upstash TLS URL (`rediss://...`) |
-| `QDRANT_COLLECTION` | `shiksha_sahayaka_docs` |
-| `RETRIEVAL_SCORE_THRESHOLD` | `0.025` |
+| `WEAVIATE_URL` | Your Weaviate Cloud REST endpoint |
+| `WEAVIATE_API_KEY` | Your Weaviate admin API key |
+| `WEAVIATE_COLLECTION` | `ShikshaSahayakaDocs` |
+| `EMBEDDING_MODEL` | `gemini-embedding-001` |
+| `EMBEDDING_DIMENSIONS` | `768` |
+| `RETRIEVAL_SCORE_THRESHOLD` | `0.025` (calibrate against real documents) |
 | `MAX_UPLOAD_MB` | `4` |
 | `SITE_URL` | Your deployed Vercel URL, including `https://` |
 
@@ -138,12 +139,12 @@ The smoke test checks `/health`, verifies that unauthenticated ingestion is reje
 python scripts/smoke_test.py --base-url "$LIVE_BASE_URL" --ingest-api-key "$INGEST_API_KEY" --pdf ./sample.pdf --question "What is the main concept explained in this PDF?"
 ```
 
-A healthy `/health` response requires Redis and Qdrant to be reachable and all required production settings to be present. Successful ingestion also requires Qdrant Cloud Inference to be enabled.
+A healthy `/health` response requires Weaviate and Gemini embeddings to be reachable and all required production settings to be present. Conversation history is ephemeral on Vercel and is not durable across cold starts or instances.
 
 ### 5. Vercel runtime notes
 
 - Vercel runs this Flask app as a Python Function, not as a persistent Gunicorn server. The Dockerfile and Gunicorn configuration remain for optional container-based deployments; Vercel does not use them.
-- Function instances are stateless and may be replaced or scaled independently. Qdrant and Redis remain the persistent stores; do not rely on local files or process memory for durable data.
+- Function instances are stateless and may be replaced or scaled independently. Weaviate is the persistent document vector store. Conversation memory is process-local and should not be treated as durable.
 - Generated TTS audio is written to the function's temporary directory. A later audio request may be routed to a different instance, so durable voice playback needs external object storage (for example, Vercel Blob) before it can be treated as production-reliable.
 - The Vercel deployment is connected to Git. Preview deployments can test feature branches; production deployments should come from `main` after review and merge. No Vercel token or deploy hook is required for the normal Git integration workflow.
 
@@ -153,4 +154,4 @@ Keep all Vercel changes on `phase-4-vercel-deployment` until review is complete.
 
 ## Google Gemini configuration
 
-The app uses `google-genai` for text generation, image understanding, audio transcription, and speech generation. Set `GEMINI_API_KEY` in `.env`. The default text and image model is `gemini-3.8-flash`; uploaded audio is transcribed with `gemini-3.8-flash`; speech audio is generated with `gemini-3.8-flash-tts` using the `Aoede` voice. Change `LLM_MODEL`, `LLM_VISION_MODEL`, `STT_MODEL`, `TTS_MODEL`, or `TTS_VOICE` only to a model/voice enabled for your Gemini API key.
+The app uses `google-genai` for text generation, image understanding, audio transcription, and speech generation. Set `GEMINI_API_KEY` in `.env`. The same key is used for Gemini embeddings. The default text and image model is `gemini-3.8-flash`; uploaded audio is transcribed with `gemini-3.8-flash`; speech audio is generated with `gemini-3.8-flash-tts` using the `Aoede` voice. Change `LLM_MODEL`, `LLM_VISION_MODEL`, `STT_MODEL`, `TTS_MODEL`, or `TTS_VOICE` only to a model/voice enabled for your Gemini API key.
