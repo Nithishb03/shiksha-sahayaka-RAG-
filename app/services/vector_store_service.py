@@ -75,7 +75,7 @@ class WeaviateVectorStoreService:
                 )
                 if not is_rate_limit:
                     raise
-                if attempt == 2:
+                if attempt == 0:
                     raise GeminiEmbeddingRateLimitError(
                         "Gemini embedding quota is temporarily exhausted for this model."
                     ) from exc
