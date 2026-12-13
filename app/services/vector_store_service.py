@@ -45,14 +45,14 @@ class WeaviateVectorStoreService:
     def configured(self):
         return self.client is not None and self.embedding_client is not None
 
-    def _embed(self, texts, task_type):
+    def _embed(self, texts, task_type, model=None):
         if not self.embedding_client:
             raise RuntimeError("Gemini embeddings are not configured.")
         response = None
         for attempt in range(3):
             try:
                 response = self.embedding_client.models.embed_content(
-                    model=self.config.EMBEDDING_MODEL,
+                    model=model or self.config.EMBEDDING_MODEL,
                     contents=texts,
                     config=types.EmbedContentConfig(
                         task_type=task_type,
@@ -68,7 +68,8 @@ class WeaviateVectorStoreService:
                     or "rate limit" in message.lower()
                 )
                 logger.error(
-                    "Gemini embedding API request failed (%s): %s",
+                    "Embedding API request failed for %s (%s): %s",
+                    model or self.config.EMBEDDING_MODEL,
                     type(exc).__name__,
                     message,
                 )
@@ -76,8 +77,7 @@ class WeaviateVectorStoreService:
                     raise
                 if attempt == 2:
                     raise GeminiEmbeddingRateLimitError(
-                        "Gemini embedding quota is temporarily exhausted. "
-                        "Wait at least 60 seconds before retrying the PDF upload."
+                        "Gemini embedding quota is temporarily exhausted for this model."
                     ) from exc
 
                 # Honor Google's retry hint when present; otherwise use
@@ -86,7 +86,8 @@ class WeaviateVectorStoreService:
                 delay = float(match.group(1)) if match else 2 ** (attempt + 1)
                 delay = min(max(delay, 1.0), 30.0)
                 logger.warning(
-                    "Gemini embedding rate limit reached; retrying in %.1f seconds (attempt %d/2)",
+                    "Embedding rate limit reached for %s; retrying in %.1f seconds (attempt %d/2)",
+                    model or self.config.EMBEDDING_MODEL,
                     delay,
                     attempt + 1,
                 )
@@ -121,6 +122,19 @@ class WeaviateVectorStoreService:
             )
         return self.client.collections.get(name)
 
+    def _collection_name_for_model(self, model):
+        """Keep each embedding model in its own vector space/collection."""
+        if model == self.config.EMBEDDING_MODEL:
+            return self.config.WEAVIATE_COLLECTION
+        suffix = re.sub(r"[^A-Za-z0-9]", "", model)
+        return f"{self.config.WEAVIATE_COLLECTION}{suffix}"
+
+    def _embedding_models(self):
+        return (self.config.EMBEDDING_MODEL,) + tuple(
+            model for model in self.config.EMBEDDING_FALLBACK_MODELS
+            if model != self.config.EMBEDDING_MODEL
+        )
+
     def health_check(self) -> bool:
         """Check Weaviate connectivity and required Gemini embedding configuration."""
         if not self.client or not self.embedding_client:
@@ -153,37 +167,54 @@ class WeaviateVectorStoreService:
         if not prepared:
             raise ValueError("No readable text was found in this PDF.")
 
-        # Embed in provider-sized batches, then write all objects through
-        # Weaviate's batch API. The previous per-chunk exists()+insert() path
-        # made two network round trips for every chunk.
-        for start in range(0, len(prepared), 100):
-            batch = prepared[start : start + 100]
-            vectors = self._embed(
-                [item[0] for item in batch], task_type="RETRIEVAL_DOCUMENT"
+        # Try each configured embedding model. A fallback gets its own
+        # collection because vectors from different models are not comparable.
+        last_rate_limit = None
+        for model in self._embedding_models():
+            model_collection = self._ensure_collection(
+                self._collection_name_for_model(model)
             )
-            with collection.batch.dynamic() as writer:
-                for (text, metadata, object_id), vector in zip(batch, vectors):
-                    properties = {
-                        "text": text,
-                        "doc_id": str(metadata["doc_id"]),
-                        "chunk_id": str(metadata["chunk_id"]),
-                        "source_name": str(metadata.get("source_name", document_name or "uploaded.pdf")),
-                        "page_number": int(metadata["page_number"]),
-                        "doc_version": str(metadata.get("doc_version", metadata["doc_id"])),
-                    }
-                    writer.add_object(
-                        properties=properties,
-                        uuid=uuid.UUID(object_id),
-                        vector=vector,
+            try:
+                for start in range(0, len(prepared), 100):
+                    batch = prepared[start : start + 100]
+                    vectors = self._embed(
+                        [item[0] for item in batch],
+                        task_type="RETRIEVAL_DOCUMENT",
+                        model=model,
                     )
-                if writer.number_errors:
-                    raise RuntimeError(
-                        f"Weaviate batch write reported {writer.number_errors} failed objects."
-                    )
+                    with model_collection.batch.dynamic() as writer:
+                        for (text, metadata, object_id), vector in zip(batch, vectors):
+                            properties = {
+                                "text": text,
+                                "doc_id": str(metadata["doc_id"]),
+                                "chunk_id": str(metadata["chunk_id"]),
+                                "source_name": str(metadata.get("source_name", document_name or "uploaded.pdf")),
+                                "page_number": int(metadata["page_number"]),
+                                "doc_version": str(metadata.get("doc_version", metadata["doc_id"])),
+                            }
+                            writer.add_object(
+                                properties=properties,
+                                uuid=uuid.UUID(object_id),
+                                vector=vector,
+                            )
+                        if writer.number_errors:
+                            raise RuntimeError(
+                                f"Weaviate batch write reported {writer.number_errors} failed objects."
+                            )
+                self.document_name = document_name
+                logger.info(
+                    "Stored %d chunks using embedding model %s in collection %s",
+                    len(prepared), model, self._collection_name_for_model(model),
+                )
+                return self
+            except GeminiEmbeddingRateLimitError as exc:
+                last_rate_limit = exc
+                logger.warning("Embedding model %s quota exhausted; switching to fallback.", model)
 
-        self.document_name = document_name
-        logger.info("Stored %d deterministic chunks in Weaviate", len(prepared))
-        return self
+        raise GeminiEmbeddingRateLimitError(
+            "All configured Gemini embedding models have exhausted their available quota. "
+            "Wait for quota reset or configure another embedding provider."
+        ) from last_rate_limit
 
     def load_existing_db(self, collection_name: str = None):
         if not self.client:
@@ -197,34 +228,44 @@ class WeaviateVectorStoreService:
     def similarity_search(self, query: str, k: int = 3, min_score: float = None):
         if not self.client or not self.embedding_client or not query or not query.strip():
             return []
-        collection = self._ensure_collection()
-        vector = self._embed([query], task_type="RETRIEVAL_QUERY")[0]
-        result = collection.query.near_vector(
-            near_vector=vector,
-            limit=k,
-            return_metadata=MetadataQuery(distance=True),
-        )
-        matches = []
-        for obj in result.objects:
-            properties = obj.properties or {}
-            distance = getattr(obj.metadata, "distance", None)
-            if distance is None:
+        matches_by_chunk = {}
+        for model in self._embedding_models():
+            collection_name = self._collection_name_for_model(model)
+            if not self.client.collections.exists(collection_name):
                 continue
-            score = 1.0 - float(distance)
-            if min_score is not None and score < float(min_score):
+            try:
+                vector = self._embed(
+                    [query], task_type="RETRIEVAL_QUERY", model=model
+                )[0]
+                collection = self.client.collections.get(collection_name)
+                result = collection.query.near_vector(
+                    near_vector=vector,
+                    limit=k,
+                    return_metadata=MetadataQuery(distance=True),
+                )
+            except GeminiEmbeddingRateLimitError:
+                logger.warning("Query embedding quota exhausted for %s; trying fallback.", model)
                 continue
-            matches.append({
-                "chunk_id": properties.get("chunk_id"),
-                "text": properties.get("text", ""),
-                "score": score,
-                "source_name": properties.get("source_name"),
-                "page_number": properties.get("page_number"),
-                "doc_id": properties.get("doc_id"),
-                "doc_version": properties.get("doc_version"),
-            })
-        return matches
-
-
-# Preserve the prior service import name for internal callers during migration.
-VectorStoreService = WeaviateVectorStoreService
-QdrantVectorStoreService = WeaviateVectorStoreService  # Deprecated compatibility alias.
+            for obj in result.objects:
+                properties = obj.properties or {}
+                distance = getattr(obj.metadata, "distance", None)
+                if distance is None:
+                    continue
+                score = 1.0 - float(distance)
+                if min_score is not None and score < float(min_score):
+                    continue
+                item = {
+                    "chunk_id": properties.get("chunk_id"),
+                    "text": properties.get("text", ""),
+                    "score": score,
+                    "source_name": properties.get("source_name"),
+                    "page_number": properties.get("page_number"),
+                    "doc_id": properties.get("doc_id"),
+                    "doc_version": properties.get("doc_version"),
+                }
+                key = item["chunk_id"] or str(uuid.uuid4())
+                if key not in matches_by_chunk or score > matches_by_chunk[key]["score"]:
+                    matches_by_chunk[key] = item
+        return sorted(
+            matches_by_chunk.values(), key=lambda item: item["score"], reverse=True
+        )[:k]
