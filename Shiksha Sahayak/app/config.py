@@ -61,12 +61,19 @@ class AppConfig:
     MAX_IMAGE_SIZE: int = 3 * 1024 * 1024
 
     # Redis (Session Memory)
+    REDIS_URL: Optional[str] = os.getenv('REDIS_URL') or None
     REDIS_HOST: str = os.getenv('REDIS_HOST', 'localhost')
     REDIS_PORT: int = int(os.getenv('REDIS_PORT', '6379'))
-    REDIS_USERNAME: Optional[str] = os.getenv('USERNAME', None)
-    REDIS_PASSWORD: Optional[str] = os.getenv('PASSWORD', None)
+    REDIS_USERNAME: Optional[str] = os.getenv('REDIS_USERNAME') or None
+    REDIS_PASSWORD: Optional[str] = os.getenv('REDIS_PASSWORD') or None
     REDIS_SSL: bool = os.getenv('REDIS_SSL', 'true').lower() == 'true'
     REDIS_SESSION_TTL: int = int(os.getenv('REDIS_SESSION_TTL', '3600'))  # 1 hour
+    REDIS_QUOTA_KEY_PREFIX: str = os.getenv(
+        'REDIS_QUOTA_KEY_PREFIX', 'shiksha_sahayaka:model_quota:'
+    )
+    REDIS_QUOTA_RETENTION_SECONDS: int = int(
+        os.getenv('REDIS_QUOTA_RETENTION_SECONDS', '3600')
+    )
 
     # Session
     SESSION_TYPE: str = 'redis'
