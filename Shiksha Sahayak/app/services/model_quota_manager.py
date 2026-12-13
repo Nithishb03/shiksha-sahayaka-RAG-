@@ -12,6 +12,7 @@ logger = logging.getLogger(__name__)
 # cannot overwrite one another's quota-failure count.
 _RECORD_QUOTA_SCRIPT = """
 local redis_failures = tonumber(redis.call('HGET', KEYS[1], 'quota_failures') or '0')
+redis.call('DEL', KEYS[2])
 local local_failures = tonumber(ARGV[6]) or 0
 local failures = math.max(redis_failures, local_failures) + 1
 redis.call('HSET', KEYS[1], 'quota_failures', failures)
@@ -92,7 +93,7 @@ class ModelQuotaManager:
             data = self._redis.hgetall(self._key(model))
             local_status = self._local_status(model)
             reset_at = float(self._redis.get(self._reset_key(model)) or 0)
-            if reset_at > local_status.updated_at and reset_at > 0:
+            if reset_at >= local_status.updated_at and reset_at > 0:
                 return ModelQuotaStatus(model, 0, 0.0, None, reset_at)
             if not data:
                 # Keep local failure history even after its cooldown expires.
@@ -132,8 +133,9 @@ class ModelQuotaManager:
             try:
                 result = self._redis.eval(
                     _RECORD_QUOTA_SCRIPT,
-                    1,
+                    2,
                     self._key(model),
+                    self._reset_key(model),
                     self.base_cooldown_seconds,
                     self.max_cooldown_seconds,
                     now,
