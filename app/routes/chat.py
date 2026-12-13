@@ -1,7 +1,7 @@
 """Chat route blueprint.
 
 Handles text, voice, and image chat interactions with session management,
-Redis-backed memory, and LLM processing.
+best-effort in-process memory, and LLM processing.
 """
 
 import base64
