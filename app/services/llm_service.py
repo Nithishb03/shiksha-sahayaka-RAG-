@@ -77,6 +77,30 @@ class LLMService:
             getattr(usage, "candidates_token_count", 0) or 0,
         )
 
+    def _generate_with_fallback(self, contents, config, primary_model=None):
+        """Try the primary Gemini model, then configured quota-aware fallbacks."""
+        primary = primary_model or self.config.LLM_MODEL
+        models = (primary,) + tuple(
+            model for model in self.config.LLM_FALLBACK_MODELS if model != primary
+        )
+        last_error = None
+        for index, model in enumerate(models):
+            try:
+                response = self._client.models.generate_content(
+                    model=model, contents=contents, config=config
+                )
+                if index:
+                    logger.info("Gemini model fallback succeeded: %s", model)
+                return response
+            except Exception as exc:
+                last_error = exc
+                logger.warning(
+                    "Gemini model %s failed (%s); %s",
+                    model, type(exc).__name__,
+                    "trying configured fallback" if index < len(models) - 1 else "no fallback remains",
+                )
+        raise last_error
+
     @staticmethod
     def _history_contents(messages):
         contents = []
@@ -108,8 +132,7 @@ class LLMService:
             system_instruction = next(
                 (m["content"] for m in messages if m.get("role") == "system"), None
             )
-            response = self._client.models.generate_content(
-                model=self.config.LLM_MODEL,
+            response = self._generate_with_fallback(
                 contents=self._history_contents(messages),
                 config=types.GenerateContentConfig(
                     system_instruction=system_instruction,
@@ -158,8 +181,7 @@ class LLMService:
             user_content = next(
                 (m["content"] for m in messages if m.get("role") == "user"), ""
             )
-            response = self._client.models.generate_content(
-                model=self.config.LLM_MODEL,
+            response = self._generate_with_fallback(
                 contents=user_content,
                 config=types.GenerateContentConfig(
                     system_instruction=system_instruction,
@@ -203,8 +225,8 @@ class LLMService:
             return LLMResult(text="LLM not configured. Set GEMINI_API_KEY in .env.")
         try:
             image_bytes = base64.b64decode(image_base64, validate=True)
-            response = self._client.models.generate_content(
-                model=self.config.LLM_VISION_MODEL,
+            response = self._generate_with_fallback(
+                primary_model=self.config.LLM_VISION_MODEL,
                 contents=[
                     types.Part.from_text(text=user_query),
                     types.Part.from_bytes(data=image_bytes, mime_type=image_mime),
