@@ -10,6 +10,7 @@ from google import genai
 from google.genai import types
 
 from app.config import AppConfig
+from app.services.model_quota_manager import ModelQuotaManager
 from app.services.prompt_manager import PromptManager
 
 try:
@@ -24,13 +25,13 @@ def strip_markdown(text: str) -> str:
     """Remove common Markdown formatting from model output."""
     if not text:
         return text
-    text = re.sub(r'\*\*(.+?)\*\*', r'\1', text)
-    text = re.sub(r'(?<!\*)\*(?!\*)(.+?)(?<!\*)\*(?!\*)', r'\1', text)
+    text = re.sub(r'\\*\\*(.+?)\\*\\*', r'\1', text)
+    text = re.sub(r'(?<!\\*)\\*(?!\\*)(.+?)(?<!\\*)\\*(?!\\*)', r'\1', text)
     text = re.sub(r'__(.+?)__', r'\1', text)
-    text = re.sub(r'(?<!_)_(?!_)(.+?)(?<!_)_(?!_)', r'\1', text)
-    text = re.sub(r'^#{1,6}\s+', '', text, flags=re.MULTILINE)
-    text = re.sub(r'`([^`\n]+)`', r'\1', text)
-    text = re.sub(r'```[\s\S]*?```', '', text)
+    text = re.sub(r'(?<!_)_(?!_)(.+?)(?<!_)_(?!_)(.+?)', r'\1', text)
+    text = re.sub(r'^#{1,6}\\s+', '', text, flags=re.MULTILINE)
+    text = re.sub(r'`([^`\\n]+)`', r'\1', text)
+    text = re.sub(r'```[\\s\\S]*?```', '', text)
     return text.strip()
 
 
@@ -57,6 +58,14 @@ class LLMService:
         self.config = AppConfig
         self.prompt_manager = PromptManager()
         self._client = self._create_client()
+        self._quota_manager = ModelQuotaManager(
+            base_cooldown_seconds=getattr(
+                self.config, "LLM_QUOTA_COOLDOWN_SECONDS", 60
+            ),
+            max_cooldown_seconds=getattr(
+                self.config, "LLM_QUOTA_MAX_COOLDOWN_SECONDS", 300
+            ),
+        )
         logger.info("Gemini service initialized (model: %s)", self.config.LLM_MODEL)
 
     def _create_client(self):
@@ -76,7 +85,6 @@ class LLMService:
             getattr(usage, "cached_content_token_count", 0) or 0,
             getattr(usage, "candidates_token_count", 0) or 0,
         )
-
 
     @staticmethod
     def classify_generation_error(exc: Exception) -> str:
@@ -113,15 +121,33 @@ class LLMService:
         return "non_retryable"
 
     def _generate_with_fallback(self, model: str, contents, config):
-        """Call the primary model, then configured fallbacks for retryable errors."""
+        """Skip cooling models, retry eligible alternatives, and record quota state."""
         fallback_models = tuple(
             candidate for candidate in getattr(self.config, "LLM_FALLBACK_MODELS", ())
             if candidate and candidate != model
         )
-        models = (model,) + fallback_models
-        last_error = None
+        configured_models = (model,) + fallback_models
+        available_models = [
+            candidate for candidate in configured_models
+            if self._quota_manager.is_available(candidate)
+        ]
+        skipped_models = set(configured_models) - set(available_models)
+        for skipped in sorted(skipped_models):
+            remaining = self._quota_manager.get_status(skipped).remaining_seconds(
+                self._quota_manager._clock()
+            )
+            logger.info(
+                "Skipping model %s during quota cooldown (%.1fs remaining)",
+                skipped, remaining,
+            )
 
-        for index, candidate in enumerate(models):
+        if not available_models:
+            raise RuntimeError(
+                "All configured generation models are temporarily cooling down after quota errors"
+            )
+
+        last_error = None
+        for index, candidate in enumerate(available_models):
             try:
                 candidate_config = config
                 if candidate.startswith("gemini-4-") and hasattr(config, "model_dump"):
@@ -132,9 +158,10 @@ class LLMService:
                 response = self._client.models.generate_content(
                     model=candidate, contents=contents, config=candidate_config
                 )
-                if index:
+                self._quota_manager.record_success(candidate)
+                if candidate != model:
                     logger.warning(
-                        "Generation recovered using fallback model %s after primary %s failed",
+                        "Generation recovered using fallback model %s instead of %s",
                         candidate, model,
                     )
                 return response
@@ -145,9 +172,17 @@ class LLMService:
                     "Generation model %s failed (%s; category=%s)",
                     candidate, type(exc).__name__, category,
                 )
+                if category == "quota":
+                    status = self._quota_manager.record_quota_error(candidate, exc)
+                    logger.warning(
+                        "Model %s placed in quota cooldown for %.1fs (failure %s)",
+                        candidate,
+                        status.remaining_seconds(self._quota_manager._clock()),
+                        status.quota_failures,
+                    )
                 if category == "non_retryable":
                     raise
-                if index == len(models) - 1:
+                if index == len(available_models) - 1:
                     raise
 
         raise last_error
