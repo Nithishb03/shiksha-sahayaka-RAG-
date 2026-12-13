@@ -86,8 +86,14 @@ class LLMService:
         last_error = None
         for index, model in enumerate(models):
             try:
+                model_config = config
+                if model.startswith("gemini-4-"):
+                    # Gemini 4 models do not accept legacy temperature controls.
+                    config_values = config.model_dump(exclude_none=True)
+                    config_values.pop("temperature", None)
+                    model_config = types.GenerateContentConfig(**config_values)
                 response = self._client.models.generate_content(
-                    model=model, contents=contents, config=config
+                    model=model, contents=contents, config=model_config
                 )
                 if index:
                     logger.info("Gemini model fallback succeeded: %s", model)
