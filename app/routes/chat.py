@@ -293,11 +293,10 @@ def ingest_documents():
             current_app.logger.warning("PDF ingestion paused by Gemini embedding quota.")
             return jsonify({
                 'error': (
-                    'Gemini embedding free-tier rate limit reached. '
-                    'Wait at least 60 seconds, then retry the upload once. '
-                    'Do not repeatedly click Upload.'
+                    'All configured embedding models are temporarily unavailable or quota-limited. '
+                    'Your PDF has not been fully indexed. Try again after the quota resets.'
                 ),
-                'code': 'GEMINI_EMBEDDING_RATE_LIMIT',
+                'code': 'EMBEDDING_MODELS_QUOTA_EXHAUSTED',
             }), 429
         current_app.logger.exception('Weaviate document ingestion failed')
         return jsonify({
