@@ -15,9 +15,9 @@ REFUSAL_TEXT = (
 
 class RAGService:
     def __init__(self, vector_db=None, vector_service=None):
-        from app.services.vector_store_service import QdrantVectorStoreService
+        from app.services.vector_store_service import WeaviateVectorStoreService
 
-        self.vector_service = vector_service or QdrantVectorStoreService()
+        self.vector_service = vector_service or WeaviateVectorStoreService()
         self.vector_db = vector_db or self.vector_service.load_existing_db()
         self.active_document_name = getattr(self.vector_db, "document_name", None)
 
