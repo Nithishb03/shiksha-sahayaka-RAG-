@@ -120,5 +120,38 @@ class LLMFallbackTests(unittest.TestCase):
 
         self.service._client.models.generate_content.assert_not_called()
 
+    def test_primary_model_is_retried_after_its_cooldown_expires(self):
+        now = [100.0]
+        self.service._quota_manager = ModelQuotaManager(
+            base_cooldown_seconds=10,
+            max_cooldown_seconds=30,
+            clock=lambda: now[0],
+        )
+        primary_success = SimpleNamespace(text="primary recovered")
+        self.service._client.models.generate_content.side_effect = [
+            ProviderError("quota exceeded", 429),
+            SimpleNamespace(text="fallback response"),
+            primary_success,
+        ]
+
+        first = self.service._generate_with_fallback(
+            model="primary-model", contents="first", config=None
+        )
+        now[0] += 10
+        second = self.service._generate_with_fallback(
+            model="primary-model", contents="second", config=None
+        )
+
+        self.assertEqual(first.text, "fallback response")
+        self.assertIs(second, primary_success)
+        called_models = [
+            call.kwargs["model"]
+            for call in self.service._client.models.generate_content.call_args_list
+        ]
+        self.assertEqual(
+            called_models,
+            ["primary-model", "secondary-model", "primary-model"],
+        )
+
 if __name__ == "__main__":
     unittest.main()
