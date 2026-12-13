@@ -7,6 +7,8 @@ models from Hugging Face during app startup.
 import logging
 import os
 import pickle
+import threading
+from collections import OrderedDict
 from pathlib import Path
 from types import SimpleNamespace
 from typing import List
@@ -20,30 +22,55 @@ logger = logging.getLogger(__name__)
 class LocalVectorDB:
     """Small persisted vector database with a Chroma-like search method."""
 
-    def __init__(self, documents, vectorizer, matrix, document_name=None):
+    def __init__(
+        self,
+        documents,
+        vectorizer,
+        matrix,
+        document_name=None,
+        query_cache_size=None,
+    ):
         self.documents = documents
         self.vectorizer = vectorizer
         self.matrix = matrix
         self.document_name = document_name
+        configured_size = (
+            os.getenv("QUERY_VECTOR_CACHE_SIZE", "256")
+            if query_cache_size is None
+            else query_cache_size
+        )
+        self.query_cache_size = max(0, int(configured_size))
+        self._query_vector_cache = OrderedDict()
+        self._query_cache_lock = threading.Lock()
+
+    def _get_query_vector(self, query: str):
+        """Transform a query once and reuse its vector for repeated searches.
+
+        The cache is bounded per LocalVectorDB instance. Setting
+        QUERY_VECTOR_CACHE_SIZE=0 disables it. Cached vectors are process-local
+        and are never persisted, so the stored index format remains unchanged.
+        """
+        if self.query_cache_size == 0:
+            return self.vectorizer.transform([query])
+
+        with self._query_cache_lock:
+            cached = self._query_vector_cache.get(query)
+            if cached is not None:
+                self._query_vector_cache.move_to_end(query)
+                return cached
+
+            query_vector = self.vectorizer.transform([query])
+            self._query_vector_cache[query] = query_vector
+            if len(self._query_vector_cache) > self.query_cache_size:
+                self._query_vector_cache.popitem(last=False)
+            return query_vector
 
     def similarity_search(self, query: str, k: int = 3, min_score: float = 0.05):
-        """Performs a similarity search over the documents in the LocalVectorDB instance by comparing the TF-IDF vector of a query against the document matrix.
-
-        Parameters:
-        - query (str): The search string to compare against the stored documents.
-        - k (int, optional): The maximum number of top matching documents to return. Defaults to 3.
-        - min_score (float, optional): The minimum cosine similarity score threshold required for a document to be included. Defaults to 0.05.
-
-        Returns:
-        - list: A list of SimpleNamespace objects for documents meeting the threshold, ordered by descending similarity score. Each object contains page_content and metadata updated with the similarity score. Returns an empty list if there are no stored documents or if no document scores exceed min_score.
-
-        Side Effects:
-        - None.
-        """
+        """Return the top matching documents using cosine similarity."""
         if not self.documents:
             return []
 
-        query_vector = self.vectorizer.transform([query])
+        query_vector = self._get_query_vector(query)
         scores = cosine_similarity(query_vector, self.matrix).ravel()
         ranked_indexes = scores.argsort()[::-1][:k]
 
