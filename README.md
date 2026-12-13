@@ -24,7 +24,7 @@ Weaviate Cloud stores document chunks and metadata. Gemini `gemini-embedding-001
 
 ## Phase 2: fail-closed answers and citations
 
-Text and voice questions use document-grounded retrieval. If Weaviate is unavailable, retrieval is empty, or no result reaches `RETRIEVAL_SCORE_THRESHOLD`, the API refuses instead of falling back to a general text answer. The default threshold is `0.025` and should be calibrated against real documents and questions.
+Text and voice questions use document-grounded retrieval. If Weaviate is unavailable, retrieval is empty, or no result reaches `RETRIEVAL_SCORE_THRESHOLD`, the API refuses instead of falling back to a general text answer. The initial cosine similarity threshold is `0.35` and should be calibrated against real documents and questions.
 
 Grounded responses use the `RAGAnswer` Pydantic schema. Every citation must refer to a retrieved chunk and contain a supporting quote. Document IDs, filenames, and page numbers are hydrated from retrieved metadata. Invalid JSON, invented chunk IDs, and unsupported quotes fail closed. The quote verifier tolerates whitespace differences introduced by PDF extraction while still requiring the normalized quote to occur in the retrieved passage.
 
@@ -109,7 +109,7 @@ Add these in **Project → Settings → Environment Variables**. Add secrets to 
 | `WEAVIATE_COLLECTION` | `ShikshaSahayakaDocs` |
 | `EMBEDDING_MODEL` | `gemini-embedding-001` |
 | `EMBEDDING_DIMENSIONS` | `768` |
-| `RETRIEVAL_SCORE_THRESHOLD` | `0.025` (calibrate against real documents) |
+| `RETRIEVAL_SCORE_THRESHOLD` | `0.35` (initial cosine threshold; calibrate against real documents) |
 | `MAX_UPLOAD_MB` | `4` |
 | `SITE_URL` | Your deployed Vercel URL, including `https://` |
 
