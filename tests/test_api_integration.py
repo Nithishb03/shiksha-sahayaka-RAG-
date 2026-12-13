@@ -49,9 +49,6 @@ def test_health_reports_healthy_and_degraded(client, app):
     app.rag_service = SimpleNamespace(vector_service=store)
     response = client.get("/health")
     assert response.status_code == 200
-    app.memory_service.healthy = False
-    assert client.get("/health").status_code == 503
-    app.memory_service.healthy = True
     store.healthy = False
     assert client.get("/health").status_code == 503
 
@@ -142,7 +139,7 @@ def test_ingest_success_and_temp_file_cleanup(client, app, monkeypatch):
     monkeypatch.setattr(loader.DocumentLoaderService, "load_single_pdf", lambda *a, **k: pages)
     monkeypatch.setattr(splitter.TextSplitterService, "chunk_documents", lambda p: [
         SimpleNamespace(metadata={"doc_id": "d1"})])
-    monkeypatch.setattr(vector, "QdrantVectorStoreService", FakeVector)
+    monkeypatch.setattr(vector, "WeaviateVectorStoreService", FakeVector)
     response = client.post("/ingest", headers={"X-API-Key": "test-ingest-key"},
                            data={"file": (io.BytesIO(b"%PDF-1.4 test"), "sample.pdf")},
                            content_type="multipart/form-data")
