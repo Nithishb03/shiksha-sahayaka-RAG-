@@ -49,7 +49,7 @@ class WeaviateVectorStoreService:
         if not self.embedding_client:
             raise RuntimeError("Gemini embeddings are not configured.")
         response = None
-        for attempt in range(3):
+        for attempt in range(1):
             try:
                 response = self.embedding_client.models.embed_content(
                     model=model or self.config.EMBEDDING_MODEL,
@@ -122,12 +122,12 @@ class WeaviateVectorStoreService:
             )
         return self.client.collections.get(name)
 
-    def _collection_name_for_model(self, model):
+    def _collection_name_for_model(self, model, base_collection=None):
         """Keep each embedding model in its own vector space/collection."""
         if model == self.config.EMBEDDING_MODEL:
-            return self.config.WEAVIATE_COLLECTION
+            return base_collection or self.config.WEAVIATE_COLLECTION
         suffix = re.sub(r"[^A-Za-z0-9]", "", model)
-        return f"{self.config.WEAVIATE_COLLECTION}{suffix}"
+        return f"{base_collection or self.config.WEAVIATE_COLLECTION}{suffix}"
 
     def _embedding_models(self):
         return (self.config.EMBEDDING_MODEL,) + tuple(
@@ -153,7 +153,6 @@ class WeaviateVectorStoreService:
     ):
         if not chunks:
             raise ValueError("No readable text chunks were supplied.")
-        collection = self._ensure_collection(collection_name)
         prepared = []
         for chunk in chunks:
             text = getattr(chunk, "page_content", "") or ""
@@ -172,7 +171,7 @@ class WeaviateVectorStoreService:
         last_rate_limit = None
         for model in self._embedding_models():
             model_collection = self._ensure_collection(
-                self._collection_name_for_model(model)
+                self._collection_name_for_model(model, collection_name)
             )
             try:
                 for start in range(0, len(prepared), 100):
@@ -204,7 +203,7 @@ class WeaviateVectorStoreService:
                 self.document_name = document_name
                 logger.info(
                     "Stored %d chunks using embedding model %s in collection %s",
-                    len(prepared), model, self._collection_name_for_model(model),
+                    len(prepared), model, self._collection_name_for_model(model, collection_name),
                 )
                 return self
             except GeminiEmbeddingRateLimitError as exc:
@@ -246,6 +245,7 @@ class WeaviateVectorStoreService:
             except GeminiEmbeddingRateLimitError:
                 logger.warning("Query embedding quota exhausted for %s; trying fallback.", model)
                 continue
+            model_matches = {}
             for obj in result.objects:
                 properties = obj.properties or {}
                 distance = getattr(obj.metadata, "distance", None)
@@ -264,8 +264,13 @@ class WeaviateVectorStoreService:
                     "doc_version": properties.get("doc_version"),
                 }
                 key = item["chunk_id"] or str(uuid.uuid4())
-                if key not in matches_by_chunk or score > matches_by_chunk[key]["score"]:
-                    matches_by_chunk[key] = item
-        return sorted(
-            matches_by_chunk.values(), key=lambda item: item["score"], reverse=True
-        )[:k]
+                if key not in model_matches or score > model_matches[key]["score"]:
+                    model_matches[key] = item
+            if model_matches:
+                logger.info("Retrieved using embedding model %s", model)
+                return sorted(
+                    model_matches.values(),
+                    key=lambda item: item["score"],
+                    reverse=True,
+                )[:k]
+        return []
