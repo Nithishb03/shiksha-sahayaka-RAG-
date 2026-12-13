@@ -153,48 +153,33 @@ class WeaviateVectorStoreService:
         if not prepared:
             raise ValueError("No readable text was found in this PDF.")
 
-        # Use larger batches to minimize API calls against the Gemini free-tier
-        # requests-per-minute quota (100 requests/minute).
+        # Embed in provider-sized batches, then write all objects through
+        # Weaviate's batch API. The previous per-chunk exists()+insert() path
+        # made two network round trips for every chunk.
         for start in range(0, len(prepared), 100):
             batch = prepared[start : start + 100]
             vectors = self._embed(
                 [item[0] for item in batch], task_type="RETRIEVAL_DOCUMENT"
             )
-            for (text, metadata, object_id), vector in zip(batch, vectors):
-                properties = {
-                    "text": text,
-                    "doc_id": str(metadata["doc_id"]),
-                    "chunk_id": str(metadata["chunk_id"]),
-                    "source_name": str(metadata.get("source_name", document_name or "uploaded.pdf")),
-                    "page_number": int(metadata["page_number"]),
-                    "doc_version": str(metadata.get("doc_version", metadata["doc_id"])),
-                }
-                try:
-                    object_uuid = uuid.UUID(object_id)
-                    if collection.data.exists(object_uuid):
-                        # Deterministic chunk IDs make ingestion idempotent:
-                        # re-uploading a partially or fully indexed PDF updates
-                        # its existing chunk instead of failing with HTTP 422.
-                        collection.data.replace(
-                            uuid=object_uuid,
-                            properties=properties,
-                            vector=vector,
-                        )
-                    else:
-                        collection.data.insert(
-                            uuid=object_uuid,
-                            properties=properties,
-                            vector=vector,
-                        )
-                except Exception as exc:
-                    # Surface the server response from Weaviate without logging
-                    # document contents, vectors, or credentials.
-                    logger.error(
-                        "Weaviate object insertion failed (%s): %s",
-                        type(exc).__name__,
-                        str(exc),
+            with collection.batch.dynamic() as writer:
+                for (text, metadata, object_id), vector in zip(batch, vectors):
+                    properties = {
+                        "text": text,
+                        "doc_id": str(metadata["doc_id"]),
+                        "chunk_id": str(metadata["chunk_id"]),
+                        "source_name": str(metadata.get("source_name", document_name or "uploaded.pdf")),
+                        "page_number": int(metadata["page_number"]),
+                        "doc_version": str(metadata.get("doc_version", metadata["doc_id"])),
+                    }
+                    writer.add_object(
+                        properties=properties,
+                        uuid=uuid.UUID(object_id),
+                        vector=vector,
                     )
-                    raise
+                if writer.number_errors:
+                    raise RuntimeError(
+                        f"Weaviate batch write reported {writer.number_errors} failed objects."
+                    )
 
         self.document_name = document_name
         logger.info("Stored %d deterministic chunks in Weaviate", len(prepared))
