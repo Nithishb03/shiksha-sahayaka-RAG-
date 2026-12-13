@@ -286,7 +286,18 @@ def ingest_documents():
             })
     except ValueError as exc:
         return jsonify({'error': str(exc)}), 400
-    except Exception:
+    except Exception as exc:
+        from app.services.vector_store_service import GeminiEmbeddingRateLimitError
+        if isinstance(exc, GeminiEmbeddingRateLimitError):
+            current_app.logger.warning("PDF ingestion paused by Gemini embedding quota.")
+            return jsonify({
+                'error': (
+                    'Gemini embedding free-tier rate limit reached. '
+                    'Wait at least 60 seconds, then retry the upload once. '
+                    'Do not repeatedly click Upload.'
+                ),
+                'code': 'GEMINI_EMBEDDING_RATE_LIMIT',
+            }), 429
         current_app.logger.exception('Weaviate document ingestion failed')
         return jsonify({
             'error': 'Document ingestion failed. Check Weaviate credentials and Gemini embedding configuration.'
