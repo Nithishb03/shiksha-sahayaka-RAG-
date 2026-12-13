@@ -54,7 +54,7 @@ class AppConfig:
     EMBEDDING_MODEL = os.getenv("EMBEDDING_MODEL", "gemini-embedding-001")
     EMBEDDING_DIMENSIONS = int(os.getenv("EMBEDDING_DIMENSIONS", "768"))
     # Cosine similarity is 1 - Weaviate cosine distance; calibrate on real queries.
-    RETRIEVAL_SCORE_THRESHOLD = float(os.getenv("RETRIEVAL_SCORE_THRESHOLD", "0.025"))
+    RETRIEVAL_SCORE_THRESHOLD = float(os.getenv("RETRIEVAL_SCORE_THRESHOLD", "0.35"))
 
     LOG_LEVEL = os.getenv("LOG_LEVEL", "INFO")
 
