@@ -33,10 +33,10 @@ class AppConfig:
     MAX_IMAGE_SIZE = 3 * 1024 * 1024
 
     GEMINI_API_KEY: Optional[str] = os.getenv("GEMINI_API_KEY")
-    LLM_MODEL = os.getenv("LLM_MODEL", "gemini-3.8-flash")
+    LLM_MODEL = os.getenv("LLM_MODEL", "gemini-3.5-flash-lite")
     LLM_VISION_MODEL = os.getenv("LLM_VISION_MODEL", LLM_MODEL)
     LLM_TEMPERATURE = float(os.getenv("LLM_TEMPERATURE", "0.3"))
-    LLM_MAX_TOKENS = int(os.getenv("LLM_MAX_TOKENS", "1024"))
+    LLM_MAX_TOKENS = int(os.getenv("LLM_MAX_TOKENS", "1536"))
 
     STT_MODEL = os.getenv("STT_MODEL", "gemini-3.8-flash")
     STT_PROVIDER = os.getenv("STT_PROVIDER", "gemini")
