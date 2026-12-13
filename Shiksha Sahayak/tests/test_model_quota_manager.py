@@ -68,6 +68,77 @@ class ModelQuotaManagerTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             ModelQuotaManager(base_cooldown_seconds=20, max_cooldown_seconds=10)
 
+class FakeRedis:
+    """Small shared Redis substitute for deterministic unit tests."""
+
+    def __init__(self):
+        self.data = {}
+        self.fail = False
+
+    def hgetall(self, key):
+        if self.fail:
+            raise ConnectionError("Redis unavailable")
+        return dict(self.data.get(key, {}))
+
+    def eval(self, script, numkeys, key, base, maximum, now, message, retention):
+        if self.fail:
+            raise ConnectionError("Redis unavailable")
+        state = self.data.setdefault(key, {})
+        failures = int(state.get("quota_failures", 0)) + 1
+        cooldown = min(float(base) * (2 ** (failures - 1)), float(maximum))
+        until = float(now) + cooldown
+        state.update({
+            "quota_failures": str(failures),
+            "cooldown_until": str(until),
+            "last_quota_error": message,
+        })
+        return [failures, until, cooldown]
+
+    def delete(self, key):
+        if self.fail:
+            raise ConnectionError("Redis unavailable")
+        self.data.pop(key, None)
+
+
+class SharedRedisQuotaTests(unittest.TestCase):
+    def setUp(self):
+        self.clock = FakeClock()
+        self.redis = FakeRedis()
+        self.first = ModelQuotaManager(
+            base_cooldown_seconds=10,
+            max_cooldown_seconds=30,
+            clock=self.clock,
+            redis_client=self.redis,
+        )
+        self.second = ModelQuotaManager(
+            base_cooldown_seconds=10,
+            max_cooldown_seconds=30,
+            clock=self.clock,
+            redis_client=self.redis,
+        )
+
+    def test_cooldown_is_shared_between_manager_instances(self):
+        self.first.record_quota_error("primary", RuntimeError("429"))
+        self.assertFalse(self.second.is_available("primary"))
+        self.assertEqual(self.second.get_status("primary").quota_failures, 1)
+
+    def test_repeated_failures_increment_shared_counter(self):
+        self.first.record_quota_error("primary", RuntimeError("429"))
+        status = self.second.record_quota_error("primary", RuntimeError("429"))
+        self.assertEqual(status.quota_failures, 2)
+        self.assertEqual(status.remaining_seconds(self.clock()), 20)
+
+    def test_success_clears_shared_cooldown(self):
+        self.first.record_quota_error("primary", RuntimeError("429"))
+        self.second.record_success("primary")
+        self.assertTrue(self.first.is_available("primary"))
+
+    def test_redis_failure_uses_local_fallback(self):
+        self.redis.fail = True
+        status = self.first.record_quota_error("primary", RuntimeError("429"))
+        self.assertEqual(status.quota_failures, 1)
+        self.assertFalse(self.first.is_available("primary"))
+
 
 if __name__ == "__main__":
     unittest.main()
