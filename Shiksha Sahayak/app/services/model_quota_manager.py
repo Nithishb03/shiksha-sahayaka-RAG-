@@ -11,7 +11,10 @@ logger = logging.getLogger(__name__)
 # Redis performs the failure counter update atomically so concurrent app instances
 # cannot overwrite one another's quota-failure count.
 _RECORD_QUOTA_SCRIPT = """
-local failures = redis.call('HINCRBY', KEYS[1], 'quota_failures', 1)
+local redis_failures = tonumber(redis.call('HGET', KEYS[1], 'quota_failures') or '0')
+local local_failures = tonumber(ARGV[6]) or 0
+local failures = math.max(redis_failures, local_failures) + 1
+redis.call('HSET', KEYS[1], 'quota_failures', failures)
 local cooldown = math.min(
     tonumber(ARGV[1]) * (2 ^ (failures - 1)),
     tonumber(ARGV[2])
@@ -120,6 +123,7 @@ class ModelQuotaManager:
                     now,
                     message,
                     self._redis_retention_seconds,
+                    self._local_status(model).quota_failures,
                 )
                 status = ModelQuotaStatus(
                     model=model,
