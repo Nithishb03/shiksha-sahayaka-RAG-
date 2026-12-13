@@ -83,6 +83,10 @@ class ModelQuotaManager:
         try:
             data = self._redis.hgetall(self._key(model))
             if not data:
+                # Preserve a local cooldown recorded while Redis was temporarily down.
+                local_status = self._local_status(model)
+                if local_status.remaining_seconds(self._clock()) > 0:
+                    return local_status
                 return ModelQuotaStatus(model, 0, 0.0, None)
             return ModelQuotaStatus(
                 model=model,
@@ -123,8 +127,6 @@ class ModelQuotaManager:
                     cooldown_until=float(result[1]),
                     last_quota_error=message,
                 )
-                with self._lock:
-                    self._states[model] = status
                 return status
             except Exception as exc:
                 logger.warning("Redis quota update failed; using local state: %s", exc)
