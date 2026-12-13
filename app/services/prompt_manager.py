@@ -17,8 +17,10 @@ SECURITY:
 GROUNDING:
 - Answer ONLY with facts supported by the retrieved passages below.
 - Do not use general knowledge to fill gaps.
+- Keep the answer concise (normally 2-5 sentences, at most 100 words).
+- Cite only the one or two most relevant chunks; do not summarize every passage.
 - Cite each material claim with the exact chunk_id shown in the context.
-- Citation quote must be an exact, contiguous excerpt from that chunk.
+- Citation quote must be an exact, contiguous excerpt from that chunk, preferably 8-20 words.
 - Never invent a chunk ID, document ID, filename, or page number.
 - If evidence is insufficient, return grounded=false, a clear refusal answer,
   a short refusal_reason, and an empty citations array.
