@@ -23,8 +23,8 @@ class TextSplitterService:
             logger.warning("No documents provided for splitting.")
             return []
 
-        size = chunk_size or int(os.getenv("DEFAULT_CHUNK_SIZE", "1000"))
-        overlap = chunk_overlap or int(os.getenv("DEFAULT_CHUNK_OVERLAP", "200"))
+        size = chunk_size or int(os.getenv("DEFAULT_CHUNK_SIZE", "1800"))
+        overlap = chunk_overlap or int(os.getenv("DEFAULT_CHUNK_OVERLAP", "120"))
         if size <= 0 or overlap < 0 or overlap >= size:
             raise ValueError("chunk_size must be positive and chunk_overlap must be smaller than chunk_size")
 
