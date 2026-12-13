@@ -1,5 +1,7 @@
 """Weaviate Cloud vector store with Gemini-generated embeddings."""
 import logging
+import re
+import time
 import uuid
 from typing import List
 
@@ -42,24 +44,46 @@ class WeaviateVectorStoreService:
     def _embed(self, texts, task_type):
         if not self.embedding_client:
             raise RuntimeError("Gemini embeddings are not configured.")
-        try:
-            response = self.embedding_client.models.embed_content(
-                model=self.config.EMBEDDING_MODEL,
-                contents=texts,
-                config=types.EmbedContentConfig(
-                    task_type=task_type,
-                    output_dimensionality=self.config.EMBEDDING_DIMENSIONS,
-                ),
-            )
-        except Exception as exc:
-            # Keep credentials out of logs while exposing Google's actual
-            # exception class and response message for deployment diagnosis.
-            logger.error(
-                "Gemini embedding API request failed (%s): %s",
-                type(exc).__name__,
-                str(exc),
-            )
-            raise
+        response = None
+        for attempt in range(3):
+            try:
+                response = self.embedding_client.models.embed_content(
+                    model=self.config.EMBEDDING_MODEL,
+                    contents=texts,
+                    config=types.EmbedContentConfig(
+                        task_type=task_type,
+                        output_dimensionality=self.config.EMBEDDING_DIMENSIONS,
+                    ),
+                )
+                break
+            except Exception as exc:
+                message = str(exc)
+                is_rate_limit = (
+                    "429" in message
+                    or "RESOURCE_EXHAUSTED" in message
+                    or "rate limit" in message.lower()
+                )
+                logger.error(
+                    "Gemini embedding API request failed (%s): %s",
+                    type(exc).__name__,
+                    message,
+                )
+                if not is_rate_limit or attempt == 2:
+                    raise
+
+                # Honor Google's retry hint when present; otherwise use
+                # bounded exponential backoff. Never log API credentials.
+                match = re.search(r"retry in ([0-9.]+)s", message, re.IGNORECASE)
+                delay = float(match.group(1)) if match else 2 ** (attempt + 1)
+                delay = min(max(delay, 1.0), 30.0)
+                logger.warning(
+                    "Gemini embedding rate limit reached; retrying in %.1f seconds (attempt %d/2)",
+                    delay,
+                    attempt + 1,
+                )
+                time.sleep(delay)
+        if response is None:
+            raise RuntimeError("Gemini embedding request did not return a response.")
         embeddings = [
             list(item.values or []) for item in (response.embeddings or [])
         ]
@@ -120,8 +144,8 @@ class WeaviateVectorStoreService:
         if not prepared:
             raise ValueError("No readable text was found in this PDF.")
 
-        for start in range(0, len(prepared), 16):
-            batch = prepared[start : start + 16]
+        for start in range(0, len(prepared), 64):
+            batch = prepared[start : start + 64]
             vectors = self._embed(
                 [item[0] for item in batch], task_type="RETRIEVAL_DOCUMENT"
             )
