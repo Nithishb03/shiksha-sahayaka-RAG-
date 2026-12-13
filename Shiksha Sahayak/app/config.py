@@ -28,6 +28,11 @@ class AppConfig:
     # Google Gemini
     GEMINI_API_KEY: Optional[str] = os.getenv('GEMINI_API_KEY')
     LLM_MODEL: str = os.getenv('LLM_MODEL', 'gemini-3.8-flash')
+    LLM_FALLBACK_MODELS: tuple = tuple(
+        model.strip()
+        for model in os.getenv('LLM_FALLBACK_MODELS', 'gemini-4-hydrogen').split(',')
+        if model.strip() and model.strip() != os.getenv('LLM_MODEL', 'gemini-3.8-flash')
+    )
     LLM_VISION_MODEL: str = os.getenv('LLM_VISION_MODEL', LLM_MODEL)
     LLM_TEMPERATURE: float = float(os.getenv('LLM_TEMPERATURE', '0.3'))
     LLM_MAX_TOKENS: int = int(os.getenv('LLM_MAX_TOKENS', '1024'))
