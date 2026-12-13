@@ -85,18 +85,25 @@ class ModelQuotaManager:
             return None
         try:
             data = self._redis.hgetall(self._key(model))
+            local_status = self._local_status(model)
             if not data:
-                # Preserve a local cooldown recorded while Redis was temporarily down.
-                local_status = self._local_status(model)
-                if local_status.remaining_seconds(self._clock()) > 0:
-                    return local_status
-                return ModelQuotaStatus(model, 0, 0.0, None)
-            return ModelQuotaStatus(
+                # Keep local failure history even after its cooldown expires.
+                # Redis may reconnect without the old key still being present.
+                return local_status
+
+            redis_status = ModelQuotaStatus(
                 model=model,
                 quota_failures=int(data.get("quota_failures", 0)),
                 cooldown_until=float(data.get("cooldown_until", 0)),
                 last_quota_error=data.get("last_quota_error") or None,
             )
+            # Local failures may be newer than the shared state if Redis was
+            # unavailable. Prefer the stronger failure history, then deadline.
+            if (local_status.quota_failures, local_status.cooldown_until) > (
+                redis_status.quota_failures, redis_status.cooldown_until
+            ):
+                return local_status
+            return redis_status
         except Exception as exc:
             logger.warning("Redis quota read failed; using local state: %s", exc)
             return None
