@@ -259,10 +259,23 @@ def ingest_documents():
         from app.services.text_splitter_service import TextSplitterService
         from app.services.vector_store_service import VectorStoreService
 
-        docs = DocumentLoaderService.load_single_pdf(upload_path)
-        chunks = TextSplitterService.chunk_documents(docs)
         vector_service = VectorStoreService()
-        vector_db = vector_service.create_and_save_db(chunks, document_name=filename)
+        source_fingerprint = vector_service.fingerprint_file(upload_path)
+
+        # Check the persisted source hash before PDF parsing or text chunking.
+        # This skips both expensive steps for an exact repeat upload.
+        vector_db = vector_service.load_existing_source(
+            source_fingerprint,
+            document_name=filename,
+        )
+        if vector_db is None:
+            docs = DocumentLoaderService.load_single_pdf(upload_path)
+            chunks = TextSplitterService.chunk_documents(docs)
+            vector_db = vector_service.create_and_save_db(
+                chunks,
+                document_name=filename,
+                source_fingerprint=source_fingerprint,
+            )
 
         if vector_db is None:
             return jsonify({
@@ -293,7 +306,7 @@ def ingest_documents():
 
         return jsonify({
             'status': 'ok',
-            'count': len(chunks),
+            'count': len(vector_db.documents),
             'document': filename,
             'duplicate': vector_db.ingestion_skipped,
         })

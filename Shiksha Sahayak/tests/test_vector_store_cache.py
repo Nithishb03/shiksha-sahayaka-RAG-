@@ -1,14 +1,19 @@
 """Tests for the local TF-IDF vector store and query-vector cache."""
 
+import hashlib
+import os
 import pickle
 import tempfile
 import unittest
+from io import BytesIO
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
+from flask import Flask
 from sklearn.feature_extraction.text import TfidfVectorizer
 
+from app.routes.chat import chat_bp
 from app.services.vector_store_service import LocalVectorDB, VectorStoreService
 
 
@@ -162,6 +167,110 @@ class VectorStorePersistenceTests(unittest.TestCase):
             with service.store_path.open("rb") as store_file:
                 migrated_payload = pickle.load(store_file)
             self.assertTrue(migrated_payload["content_fingerprint"])
+
+
+class SourcePdfFingerprintTests(unittest.TestCase):
+    def test_identical_source_reuses_index_without_refitting(self):
+        with tempfile.TemporaryDirectory() as directory:
+            service = VectorStoreService()
+            service.persist_directory = directory
+            service.store_path = Path(directory) / "tfidf_store.pkl"
+            chunks = [
+                SimpleNamespace(page_content="photosynthesis converts sunlight into energy", metadata={"page": 1}),
+                SimpleNamespace(page_content="plant roots absorb water", metadata={"page": 2}),
+            ]
+            first = service.create_and_save_db(
+                chunks,
+                document_name="biology.pdf",
+                source_fingerprint="same-pdf-sha256",
+            )
+            original_matrix = first.matrix.copy()
+
+            with patch.object(TfidfVectorizer, "fit_transform", side_effect=AssertionError("must reuse saved index")):
+                duplicate = service.load_existing_source(
+                    "same-pdf-sha256",
+                    document_name="renamed-biology.pdf",
+                )
+
+            self.assertIsNotNone(duplicate)
+            self.assertTrue(duplicate.ingestion_skipped)
+            self.assertEqual(duplicate.document_name, "renamed-biology.pdf")
+            self.assertEqual(duplicate.source_fingerprint, "same-pdf-sha256")
+            self.assertEqual((duplicate.matrix != original_matrix).nnz, 0)
+            loaded = service.load_existing_db()
+            self.assertEqual(loaded.source_fingerprint, "same-pdf-sha256")
+            self.assertEqual(loaded.document_name, "renamed-biology.pdf")
+
+    def test_different_source_fingerprint_requires_normal_ingestion(self):
+        with tempfile.TemporaryDirectory() as directory:
+            service = VectorStoreService()
+            service.persist_directory = directory
+            service.store_path = Path(directory) / "tfidf_store.pkl"
+            chunks = [SimpleNamespace(page_content="photosynthesis converts sunlight into energy", metadata={})]
+            service.create_and_save_db(chunks, source_fingerprint="first-file")
+
+            self.assertIsNone(service.load_existing_source("different-file"))
+
+    def test_ingest_route_skips_pdf_loader_and_splitter_for_identical_file(self):
+        from app.services.document_loader import DocumentLoaderService
+        from app.services.text_splitter_service import TextSplitterService
+
+        with tempfile.TemporaryDirectory() as directory:
+            store_directory = str(Path(directory) / "store")
+            upload_directory = str(Path(directory) / "uploads")
+            Path(upload_directory).mkdir()
+            pdf_bytes = b"%PDF-1.7 identical upload content"
+            source_hash = hashlib.sha256(pdf_bytes).hexdigest()
+
+            service = VectorStoreService()
+            service.persist_directory = store_directory
+            service.store_path = Path(store_directory) / "tfidf_store.pkl"
+            service.create_and_save_db(
+                [SimpleNamespace(page_content="existing indexed lesson content", metadata={"page": 1})],
+                document_name="original.pdf",
+                source_fingerprint=source_hash,
+            )
+
+            app = Flask(__name__)
+            app.secret_key = "test-secret"
+            app.config["UPLOAD_FOLDER"] = upload_directory
+            app.register_blueprint(chat_bp)
+            app.memory_service = Mock()
+            app.rag_service = Mock()
+
+            with patch.dict(os.environ, {"CHROMA_PERSIST_DIRECTORY": store_directory}):
+                with patch.object(DocumentLoaderService, "load_single_pdf", side_effect=AssertionError("PDF extraction must be skipped")):
+                    with patch.object(TextSplitterService, "chunk_documents", side_effect=AssertionError("chunking must be skipped")):
+                        with app.test_client() as client:
+                            response = client.post(
+                                "/ingest",
+                                data={"file": (BytesIO(pdf_bytes), "renamed.pdf")},
+                                content_type="multipart/form-data",
+                            )
+
+            self.assertEqual(response.status_code, 200)
+            payload = response.get_json()
+            self.assertTrue(payload["duplicate"])
+            self.assertEqual(payload["document"], "renamed.pdf")
+            self.assertEqual(payload["count"], 1)
+            app.rag_service.update_vector_db.assert_called_once()
+            app.memory_service.clear_conversation.assert_called_once()
+
+    def test_file_fingerprint_reads_exact_bytes(self):
+        with tempfile.TemporaryDirectory() as directory:
+            first_path = Path(directory) / "first.pdf"
+            second_path = Path(directory) / "second.pdf"
+            changed_path = Path(directory) / "changed.pdf"
+            first_path.write_bytes(b"%PDF-1.7 sample bytes")
+            second_path.write_bytes(b"%PDF-1.7 sample bytes")
+            changed_path.write_bytes(b"%PDF-1.7 changed bytes")
+
+            first_hash = VectorStoreService.fingerprint_file(str(first_path), block_size=4)
+            second_hash = VectorStoreService.fingerprint_file(str(second_path), block_size=7)
+            changed_hash = VectorStoreService.fingerprint_file(str(changed_path), block_size=5)
+
+            self.assertEqual(first_hash, second_hash)
+            self.assertNotEqual(first_hash, changed_hash)
 
 
 if __name__ == "__main__":
