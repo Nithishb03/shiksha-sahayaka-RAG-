@@ -1,13 +1,10 @@
 """Reproducible retrieval benchmark for Shiksha Sahayaka.
 
-Input files are JSONL:
-  corpus: {"id": "chunk-1", "text": "..."}
-  queries: {"query": "...", "relevant_ids": ["chunk-1"]}
+Corpus JSONL:  {"id": "chunk-1", "text": "..."}
+Queries JSONL: {"query": "...", "relevant_ids": ["chunk-1"]}
 
-This first benchmark intentionally reproduces the production TF-IDF settings.
-Alternative embedding backends can be added later behind the same evaluation
-contract so every method is measured against identical queries and relevance
-labels. No production retrieval code is changed by this script.
+TF-IDF reproduces the production vectorizer. The optional sentence-transformers
+backend is evaluation-only and does not alter the production application.
 """
 from __future__ import annotations
 
@@ -19,6 +16,7 @@ import tracemalloc
 from pathlib import Path
 from typing import Any
 
+import numpy as np
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.metrics.pairwise import cosine_similarity
 
@@ -71,74 +69,116 @@ def percentile(values: list[float], fraction: float) -> float:
     return ordered[lower] * (1 - weight) + ordered[upper] * weight
 
 
-def evaluate_tfidf(
-    corpus: list[dict[str, Any]], queries: list[dict[str, Any]], k_values: list[int]
-) -> dict[str, Any]:
-    texts = [row["text"] for row in corpus]
-    ids = [str(row["id"]) for row in corpus]
-
-    tracemalloc.start()
-    fit_started = time.perf_counter()
-    vectorizer = TfidfVectorizer(stop_words="english", ngram_range=(1, 2))
-    matrix = vectorizer.fit_transform(texts)
-    fit_seconds = time.perf_counter() - fit_started
-    _, peak_python_bytes = tracemalloc.get_traced_memory()
-    tracemalloc.stop()
-
-    max_k = min(max(k_values), len(corpus))
-    query_latencies = []
-    reciprocal_ranks = []
+def score_rankings(
+    ids: list[str], queries: list[dict[str, Any]], score_query, k_values: list[int]
+) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    max_k = min(max(k_values), len(ids))
+    latencies, reciprocal_ranks = [], []
     recalls = {k: [] for k in k_values}
     details = []
-
     for row in queries:
         started = time.perf_counter()
-        query_vector = vectorizer.transform([row["query"]])
-        scores = cosine_similarity(query_vector, matrix).ravel()
+        scores = np.asarray(score_query(row["query"])).ravel()
         ranked_indexes = sorted(range(len(ids)), key=lambda i: (-float(scores[i]), i))[:max_k]
-        elapsed = time.perf_counter() - started
-        query_latencies.append(elapsed)
-
+        latencies.append(time.perf_counter() - started)
         ranked_ids = [ids[i] for i in ranked_indexes]
         relevant = set(map(str, row["relevant_ids"]))
-        first_relevant_rank = next(
-            (rank for rank, item_id in enumerate(ranked_ids, start=1) if item_id in relevant),
-            None,
-        )
-        reciprocal_ranks.append(1 / first_relevant_rank if first_relevant_rank else 0.0)
+        first_rank = next((rank for rank, item in enumerate(ranked_ids, 1) if item in relevant), None)
+        reciprocal_ranks.append(1 / first_rank if first_rank else 0.0)
         for k in k_values:
             retrieved = set(ranked_ids[: min(k, len(ranked_ids))])
             recalls[k].append(len(retrieved & relevant) / len(relevant))
+        details.append({
+            "query": row["query"],
+            "relevant_ids": sorted(relevant),
+            "top_ids": ranked_ids,
+            "reciprocal_rank": reciprocal_ranks[-1],
+        })
+    metrics = {
+        **{f"recall_at_{k}": statistics.mean(values) for k, values in recalls.items()},
+        "mrr": statistics.mean(reciprocal_ranks),
+    }
+    latency = {
+        "mean": statistics.mean(latencies) * 1000,
+        "p50": percentile(latencies, 0.50) * 1000,
+        "p95": percentile(latencies, 0.95) * 1000,
+    }
+    return {"metrics": metrics, "query_latency_ms": latency}, details
 
-        details.append(
-            {
-                "query": row["query"],
-                "relevant_ids": sorted(relevant),
-                "top_ids": ranked_ids,
-                "reciprocal_rank": reciprocal_ranks[-1],
-            }
-        )
 
+def evaluate_tfidf(corpus, queries, k_values):
+    ids = [str(row["id"]) for row in corpus]
+    texts = [row["text"] for row in corpus]
+    tracemalloc.start()
+    started = time.perf_counter()
+    vectorizer = TfidfVectorizer(stop_words="english", ngram_range=(1, 2))
+    matrix = vectorizer.fit_transform(texts)
+    fit_seconds = time.perf_counter() - started
+    _, peak_memory = tracemalloc.get_traced_memory()
+    tracemalloc.stop()
+    scored, details = score_rankings(
+        ids, queries,
+        lambda query: cosine_similarity(vectorizer.transform([query]), matrix).ravel(),
+        k_values,
+    )
     return {
         "method": "tfidf",
+        "model": "scikit-learn TfidfVectorizer (production settings)",
         "corpus_chunks": len(corpus),
         "query_count": len(queries),
         "fit_seconds": fit_seconds,
-        "query_latency_ms": {
-            "mean": statistics.mean(query_latencies) * 1000,
-            "p50": percentile(query_latencies, 0.50) * 1000,
-            "p95": percentile(query_latencies, 0.95) * 1000,
-        },
-        "metrics": {
-            **{f"recall_at_{k}": statistics.mean(values) for k, values in recalls.items()},
-            "mrr": statistics.mean(reciprocal_ranks),
-        },
-        "peak_traced_python_memory_bytes": peak_python_bytes,
+        **scored,
+        "peak_traced_python_memory_bytes": peak_memory,
         "notes": [
-            "TF-IDF settings match production: English stop words and unigram/bigram features.",
-            "Query latency includes vector transformation and cosine ranking, but excludes file loading.",
-            "Memory is tracemalloc-tracked Python memory; native library allocations may not be included.",
-            "Use the same corpus, query set, and relevance labels for every compared method.",
+            "TF-IDF uses English stop words and unigram/bigram features, matching production.",
+            "Query latency includes vector transformation and cosine ranking, excluding file loading.",
+            "tracemalloc may not include native-library allocations.",
+        ],
+        "per_query": details,
+    }
+
+
+def evaluate_sentence_transformer(corpus, queries, k_values, model_name):
+    try:
+        from sentence_transformers import SentenceTransformer
+    except ImportError as exc:
+        raise RuntimeError(
+            "Install optional benchmark dependencies with: "
+            "pip install -r requirements-benchmark.txt"
+        ) from exc
+
+    ids = [str(row["id"]) for row in corpus]
+    texts = [row["text"] for row in corpus]
+    tracemalloc.start()
+    started = time.perf_counter()
+    model = SentenceTransformer(model_name)
+    corpus_vectors = model.encode(
+        texts, convert_to_numpy=True, normalize_embeddings=True, show_progress_bar=False
+    )
+    fit_seconds = time.perf_counter() - started
+    _, peak_memory = tracemalloc.get_traced_memory()
+    tracemalloc.stop()
+
+    def score_query(query):
+        vector = model.encode(
+            [query], convert_to_numpy=True, normalize_embeddings=True, show_progress_bar=False
+        )[0]
+        return corpus_vectors @ vector
+
+    scored, details = score_rankings(ids, queries, score_query, k_values)
+    return {
+        "method": "sentence-transformers",
+        "model": model_name,
+        "corpus_chunks": len(corpus),
+        "query_count": len(queries),
+        "fit_seconds": fit_seconds,
+        **scored,
+        "peak_traced_python_memory_bytes": peak_memory,
+        "notes": [
+            "fit_seconds includes model loading and corpus embedding generation.",
+            "Query latency includes query embedding generation and vector scoring.",
+            "Embeddings are L2-normalized; dot product therefore gives cosine similarity.",
+            "tracemalloc may not include native-library allocations or model weights held by native runtimes.",
         ],
         "per_query": details,
     }
@@ -146,18 +186,22 @@ def evaluate_tfidf(
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--corpus", type=Path, required=True, help="Corpus JSONL file")
-    parser.add_argument("--queries", type=Path, required=True, help="Queries/relevance JSONL file")
+    parser.add_argument("--corpus", type=Path, required=True)
+    parser.add_argument("--queries", type=Path, required=True)
     parser.add_argument("--k", type=int, nargs="+", default=[1, 3, 5])
-    parser.add_argument("--output", type=Path, help="Optional path for JSON results")
+    parser.add_argument("--method", choices=["tfidf", "sentence-transformers"], default="tfidf")
+    parser.add_argument("--model", default="sentence-transformers/all-MiniLM-L6-v2")
+    parser.add_argument("--output", type=Path)
     args = parser.parse_args()
-
     if any(k < 1 for k in args.k):
         parser.error("All --k values must be positive.")
-    corpus = load_jsonl(args.corpus)
-    queries = load_jsonl(args.queries)
+    corpus, queries = load_jsonl(args.corpus), load_jsonl(args.queries)
     validate_inputs(corpus, queries)
-    result = evaluate_tfidf(corpus, queries, sorted(set(args.k)))
+    k_values = sorted(set(args.k))
+    if args.method == "tfidf":
+        result = evaluate_tfidf(corpus, queries, k_values)
+    else:
+        result = evaluate_sentence_transformer(corpus, queries, k_values, args.model)
     rendered = json.dumps(result, indent=2, ensure_ascii=False)
     print(rendered)
     if args.output:
