@@ -125,7 +125,7 @@ class WeaviateVectorStoreService:
                     "doc_version": str(metadata.get("doc_version", metadata["doc_id"])),
                 }
                 collection.data.insert(
-                    uuid=object_id,
+                    uuid=uuid.UUID(object_id),
                     properties=properties,
                     vector=vector,
                 )
@@ -176,3 +176,4 @@ class WeaviateVectorStoreService:
 
 # Preserve the prior service import name for internal callers during migration.
 VectorStoreService = WeaviateVectorStoreService
+QdrantVectorStoreService = WeaviateVectorStoreService  # Deprecated compatibility alias.
