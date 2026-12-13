@@ -1,14 +1,19 @@
 """Tests for the local TF-IDF vector store and query-vector cache."""
 
+import hashlib
+import os
 import pickle
 import tempfile
 import unittest
+from io import BytesIO
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
+from flask import Flask
 from sklearn.feature_extraction.text import TfidfVectorizer
 
+from app.routes.chat import chat_bp
 from app.services.vector_store_service import LocalVectorDB, VectorStoreService
 
 
@@ -205,6 +210,51 @@ class SourcePdfFingerprintTests(unittest.TestCase):
             service.create_and_save_db(chunks, source_fingerprint="first-file")
 
             self.assertIsNone(service.load_existing_source("different-file"))
+
+    def test_ingest_route_skips_pdf_loader_and_splitter_for_identical_file(self):
+        from app.services.document_loader import DocumentLoaderService
+        from app.services.text_splitter_service import TextSplitterService
+
+        with tempfile.TemporaryDirectory() as directory:
+            store_directory = str(Path(directory) / "store")
+            upload_directory = str(Path(directory) / "uploads")
+            Path(upload_directory).mkdir()
+            pdf_bytes = b"%PDF-1.7 identical upload content"
+            source_hash = hashlib.sha256(pdf_bytes).hexdigest()
+
+            service = VectorStoreService()
+            service.persist_directory = store_directory
+            service.store_path = Path(store_directory) / "tfidf_store.pkl"
+            service.create_and_save_db(
+                [SimpleNamespace(page_content="existing indexed lesson content", metadata={"page": 1})],
+                document_name="original.pdf",
+                source_fingerprint=source_hash,
+            )
+
+            app = Flask(__name__)
+            app.secret_key = "test-secret"
+            app.config["UPLOAD_FOLDER"] = upload_directory
+            app.register_blueprint(chat_bp)
+            app.memory_service = Mock()
+            app.rag_service = Mock()
+
+            with patch.dict(os.environ, {"CHROMA_PERSIST_DIRECTORY": store_directory}):
+                with patch.object(DocumentLoaderService, "load_single_pdf", side_effect=AssertionError("PDF extraction must be skipped")):
+                    with patch.object(TextSplitterService, "chunk_documents", side_effect=AssertionError("chunking must be skipped")):
+                        with app.test_client() as client:
+                            response = client.post(
+                                "/ingest",
+                                data={"file": (BytesIO(pdf_bytes), "renamed.pdf")},
+                                content_type="multipart/form-data",
+                            )
+
+            self.assertEqual(response.status_code, 200)
+            payload = response.get_json()
+            self.assertTrue(payload["duplicate"])
+            self.assertEqual(payload["document"], "renamed.pdf")
+            self.assertEqual(payload["count"], 1)
+            app.rag_service.update_vector_db.assert_called_once()
+            app.memory_service.clear_conversation.assert_called_once()
 
     def test_file_fingerprint_reads_exact_bytes(self):
         with tempfile.TemporaryDirectory() as directory:
