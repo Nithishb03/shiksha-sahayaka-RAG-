@@ -47,6 +47,7 @@ class LocalVectorDB:
         document_name=None,
         query_cache_size=None,
         content_fingerprint=None,
+        source_fingerprint=None,
         ingestion_skipped=False,
     ):
         self.documents = documents
@@ -54,6 +55,7 @@ class LocalVectorDB:
         self.matrix = matrix
         self.document_name = document_name
         self.content_fingerprint = content_fingerprint or _content_fingerprint(documents)
+        self.source_fingerprint = source_fingerprint
         self.ingestion_skipped = ingestion_skipped
         configured_size = (
             os.getenv("QUERY_VECTOR_CACHE_SIZE", "256")
@@ -140,6 +142,7 @@ class VectorStoreService:
             "collection_name": collection_name,
             "document_name": vector_db.document_name,
             "content_fingerprint": vector_db.content_fingerprint,
+            "source_fingerprint": vector_db.source_fingerprint,
         }
         with self._write_lock:
             try:
@@ -152,11 +155,40 @@ class VectorStoreService:
                 if temporary_path.exists():
                     temporary_path.unlink()
 
+    @staticmethod
+    def fingerprint_file(path: str, block_size: int = 1024 * 1024) -> str:
+        """Return a streaming SHA-256 fingerprint for an uploaded source file."""
+        digest = hashlib.sha256()
+        with open(path, "rb") as source_file:
+            for block in iter(lambda: source_file.read(block_size), b""):
+                digest.update(block)
+        return digest.hexdigest()
+
+    def load_existing_source(
+        self,
+        source_fingerprint: str,
+        document_name: str = None,
+        collection_name: str = "shiksha_notes",
+    ):
+        """Reuse the active index when the exact same source file was ingested."""
+        if not source_fingerprint:
+            return None
+        existing_db = self.load_existing_db(collection_name=collection_name)
+        if not existing_db or existing_db.source_fingerprint != source_fingerprint:
+            return None
+
+        existing_db.document_name = document_name or existing_db.document_name
+        existing_db.ingestion_skipped = True
+        self._write_store(existing_db, collection_name)
+        logger.info("Identical source PDF detected; skipped extraction and chunking (%s).", existing_db.document_name)
+        return existing_db
+
     def create_and_save_db(
         self,
         chunks: List,
         collection_name: str = "shiksha_notes",
         document_name: str = None,
+        source_fingerprint: str = None,
     ):
         """Reuse an identical index, otherwise fit and persist a fresh TF-IDF index."""
         documents = self._serialize_documents(chunks)
@@ -171,6 +203,8 @@ class VectorStoreService:
         existing_db = self.load_existing_db(collection_name=collection_name)
         if existing_db and existing_db.content_fingerprint == fingerprint:
             existing_db.document_name = document_name or existing_db.document_name
+            if source_fingerprint is not None:
+                existing_db.source_fingerprint = source_fingerprint
             existing_db.ingestion_skipped = True
             # Keep the fitted vectorizer and matrix untouched; only refresh the
             # display name and fingerprint metadata in the existing pickle.
@@ -190,6 +224,7 @@ class VectorStoreService:
             matrix,
             document_name,
             content_fingerprint=fingerprint,
+            source_fingerprint=source_fingerprint,
         )
         self._write_store(vector_db, collection_name)
 
@@ -216,4 +251,5 @@ class VectorStoreService:
             data["matrix"],
             data.get("document_name"),
             content_fingerprint=fingerprint,
+            source_fingerprint=data.get("source_fingerprint"),
         )
