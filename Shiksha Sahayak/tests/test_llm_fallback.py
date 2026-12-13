@@ -4,6 +4,7 @@ from types import SimpleNamespace
 from unittest.mock import Mock
 
 from app.services.llm_service import LLMService
+from app.services.model_quota_manager import ModelQuotaManager
 
 
 class ProviderError(Exception):
@@ -16,6 +17,9 @@ class LLMFallbackTests(unittest.TestCase):
     def setUp(self):
         self.service = object.__new__(LLMService)
         self.service.config = SimpleNamespace(LLM_FALLBACK_MODELS=("secondary-model",))
+        self.service._quota_manager = ModelQuotaManager(
+            base_cooldown_seconds=60, max_cooldown_seconds=300
+        )
         self.service._client = SimpleNamespace(
             models=SimpleNamespace(generate_content=Mock())
         )
@@ -76,6 +80,45 @@ class LLMFallbackTests(unittest.TestCase):
             "non_retryable",
         )
 
+    def test_quota_cooldown_skips_primary_on_next_request(self):
+        self.service._client.models.generate_content.side_effect = [
+            ProviderError("quota exceeded", 429),
+            SimpleNamespace(text="first fallback"),
+            SimpleNamespace(text="second fallback"),
+        ]
+
+        first = self.service._generate_with_fallback(
+            model="primary-model", contents="first", config=None
+        )
+        second = self.service._generate_with_fallback(
+            model="primary-model", contents="second", config=None
+        )
+
+        self.assertEqual(first.text, "first fallback")
+        self.assertEqual(second.text, "second fallback")
+        called_models = [
+            call.kwargs["model"]
+            for call in self.service._client.models.generate_content.call_args_list
+        ]
+        self.assertEqual(
+            called_models,
+            ["primary-model", "secondary-model", "secondary-model"],
+        )
+
+    def test_all_models_in_cooldown_are_not_called(self):
+        self.service._quota_manager.record_quota_error(
+            "primary-model", ProviderError("quota", 429)
+        )
+        self.service._quota_manager.record_quota_error(
+            "secondary-model", ProviderError("quota", 429)
+        )
+
+        with self.assertRaisesRegex(RuntimeError, "All configured generation models"):
+            self.service._generate_with_fallback(
+                model="primary-model", contents="hello", config=None
+            )
+
+        self.service._client.models.generate_content.assert_not_called()
 
 if __name__ == "__main__":
     unittest.main()
