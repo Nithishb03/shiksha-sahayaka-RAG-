@@ -362,7 +362,7 @@ def _process_text_query(
 
     # Avoid a second Gemini call for ordinary text chat. Audio input can still
     # request a spoken response explicitly through this internal flag.
-    voice_filename = tts_service.synthesize(response_text) if generate_audio else None
+    voice_filename = tts_service.synthesize(response_text) if generate_audio and not os.getenv("VERCEL") else None
     result: Dict = {
         'text': response_text,
         'citations': [citation.model_dump() for citation in answer.citations],
