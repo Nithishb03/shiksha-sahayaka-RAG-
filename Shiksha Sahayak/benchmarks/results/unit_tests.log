@@ -1,0 +1,10 @@
+<frozen site>:101: RuntimeWarning: Unexpected value in sys.prefix, expected /home/nithish/Projects/shiksha-sahayaka-RAG-/.venv, got /home/nithish/Projects/shiksha-sahayaka-RAG-/Shiksha Sahayak/../.venv
+<frozen site>:101: RuntimeWarning: Unexpected value in sys.exec_prefix, expected /home/nithish/Projects/shiksha-sahayaka-RAG-/.venv, got /home/nithish/Projects/shiksha-sahayaka-RAG-/Shiksha Sahayak/../.venv
+test_evaluation_reports_quality_and_latency_metrics (tests.test_retrieval_benchmark.RetrievalBenchmarkTests.test_evaluation_reports_quality_and_latency_metrics) ... ok
+test_validation_rejects_duplicate_corpus_ids (tests.test_retrieval_benchmark.RetrievalBenchmarkTests.test_validation_rejects_duplicate_corpus_ids) ... ok
+test_validation_rejects_unknown_relevance_ids (tests.test_retrieval_benchmark.RetrievalBenchmarkTests.test_validation_rejects_unknown_relevance_ids) ... ok
+
+----------------------------------------------------------------------
+Ran 3 tests in 0.017s
+
+OK

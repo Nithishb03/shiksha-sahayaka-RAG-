@@ -1,0 +1,71 @@
+<frozen site>:101: RuntimeWarning: Unexpected value in sys.prefix, expected /home/nithish/Projects/shiksha-sahayaka-RAG-/.venv, got /home/nithish/Projects/shiksha-sahayaka-RAG-/Shiksha Sahayak/../.venv
+<frozen site>:101: RuntimeWarning: Unexpected value in sys.exec_prefix, expected /home/nithish/Projects/shiksha-sahayaka-RAG-/.venv, got /home/nithish/Projects/shiksha-sahayaka-RAG-/Shiksha Sahayak/../.venv
+Loading weights:   0%|          | 0/103 [00:00<?, ?it/s]Loading weights: 100%|██████████| 103/103 [00:00<00:00, 8082.42it/s]
+Loading weights:   0%|          | 0/199 [00:00<?, ?it/s]Loading weights: 100%|██████████| 199/199 [00:00<00:00, 5787.25it/s]
+Cached model size: 1.1M	/home/nithish/.cache/huggingface/hub/models--BAAI--bge-small-en-v1.5
+  README: - name: bge-small-en-v1.5
+  README:     - **update embedding model**: release `bge-*-v1.5` embedding model to alleviate the issue of the similarity distribution, and enhance its retrieval ability 
+  README: - 09/07/2023: Update [fine-tune code](https://github.com/FlagOpen/FlagEmbedding/blob/master/FlagEmbedding/baai_general_embedding/README.md): Add script to mine 
+  README: |              Model              | Language | | Description | query instruction for retrieval [1] |
+  README: |  [BAAI/bge-large-en-v1.5](https://huggingface.co/BAAI/bge-large-en-v1.5) |   English | [Inference](#usage-for-embedding-model) [Fine-tune](https://github.com/
+  README: |  [BAAI/bge-base-en-v1.5](https://huggingface.co/BAAI/bge-base-en-v1.5) |   English | [Inference](#usage-for-embedding-model) [Fine-tune](https://github.com/Fl
+  README: |  [BAAI/bge-small-en-v1.5](https://huggingface.co/BAAI/bge-small-en-v1.5) |   English | [Inference](#usage-for-embedding-model) [Fine-tune](https://github.com/
+  README: |  [BAAI/bge-large-zh-v1.5](https://huggingface.co/BAAI/bge-large-zh-v1.5) |   Chinese | [Inference](#usage-for-embedding-model) [Fine-tune](https://github.com/
+  README: |  [BAAI/bge-base-zh-v1.5](https://huggingface.co/BAAI/bge-base-zh-v1.5) |   Chinese |  [Inference](#usage-for-embedding-model) [Fine-tune](https://github.com/F
+  README: |  [BAAI/bge-small-zh-v1.5](https://huggingface.co/BAAI/bge-small-zh-v1.5) |   Chinese | [Inference](#usage-for-embedding-model) [Fine-tune](https://github.com/
+  README: |  [BAAI/bge-large-en](https://huggingface.co/BAAI/bge-large-en) |   English | [Inference](#usage-for-embedding-model) [Fine-tune](https://github.com/FlagOpen/F
+  README: |  [BAAI/bge-base-en](https://huggingface.co/BAAI/bge-base-en) |   English | [Inference](#usage-for-embedding-model) [Fine-tune](https://github.com/FlagOpen/Fla
+  README: |  [BAAI/bge-small-en](https://huggingface.co/BAAI/bge-small-en) |   English | [Inference](#usage-for-embedding-model) [Fine-tune](https://github.com/FlagOpen/F
+  README: [1\]: If you need to search the relevant passages to a query, we suggest to add the instruction to the query; in other cases, no instruction is needed, just use
+  README: **Suggest to use bge v1.5, which alleviates the issue of the similarity distribution.** 
+  README:   <summary>3. When does the query instruction need to be used</summary>
+  README:   <!-- ### When does the query instruction need to be used -->
+  README: For the `bge-*-v1.5`, we improve its retrieval ability when not using instruction. 
+  README: No instruction only has a slight degradation in retrieval performance compared with using instruction. 
+  README: So you can generate embedding without instruction in all cases for convenience.
+  README: it is recommended to add instructions for these short queries.
+  README: **The best method to decide whether to add instructions for queries is choosing the setting that achieves better performance on your task.**
+  README: In all cases, the documents/passages do not need to add the instruction. 
+  README: model = FlagModel('BAAI/bge-large-zh-v1.5', 
+  README:                   query_instruction_for_retrieval="为这个句子生成表示以用于检索相关文章：",
+  README: # for s2p(short query to long passage) retrieval task, suggest to use encode_queries() which will automatically add the instruction to each query
+  README: # corpus in retrieval task can still use encode() or encode_corpus(), since they don't need instruction
+  README: queries = ['query_1', 'query_2']
+  README: For the value of the argument `query_instruction_for_retrieval`, see [Model List](https://github.com/FlagOpen/FlagEmbedding/tree/master#model-list). 
+  README: model = SentenceTransformer('BAAI/bge-large-zh-v1.5')
+  README: For s2p(short query to long passage) retrieval task, 
+  README: each short query should start with an instruction (instructions see [Model List](https://github.com/FlagOpen/FlagEmbedding/tree/master#model-list)). 
+  README: But the instruction is not needed for passages.
+  README: queries = ['query_1', 'query_2']
+  README: instruction = "为这个句子生成表示以用于检索相关文章："
+  README: model = SentenceTransformer('BAAI/bge-large-zh-v1.5')
+  README: q_embeddings = model.encode([instruction+q for q in queries], normalize_embeddings=True)
+  README: model_name = "BAAI/bge-large-en-v1.5"
+  README:     query_instruction="为这个句子生成表示以用于检索相关文章："
+  README: model.query_instruction = "为这个句子生成表示以用于检索相关文章："
+  README: tokenizer = AutoTokenizer.from_pretrained('BAAI/bge-large-zh-v1.5')
+  README: model = AutoModel.from_pretrained('BAAI/bge-large-zh-v1.5')
+  README: # for s2p(short query to long passage) retrieval task, add an instruction to query (not add instruction for passages)
+  README: # encoded_input = tokenizer([instruction + q for q in queries], padding=True, truncation=True, return_tensors='pt')
+  README: You can get a relevance score by inputting query and passage to the reranker. 
+  README: score = reranker.compute_score(['query', 'passage'])
+  README: tokenizer = AutoTokenizer.from_pretrained('BAAI/bge-small-en-v1.5')
+  README: model = AutoModel.from_pretrained('BAAI/bge-small-en-v1.5')
+  README: model_ort = ORTModelForFeatureExtraction.from_pretrained('BAAI/bge-small-en-v1.5', file_name="onnx/model.onnx")
+  README: # for s2p(short query to long passage) retrieval task, add an instruction to query (not add instruction for passages)
+  README: # encoded_input = tokenizer([instruction + q for q in queries], padding=True, truncation=True, return_tensors='pt')
+  README:     EngineArgs(model_name_or_path = "BAAI/bge-small-en-v1.5", device="cpu", engine="optimum" # or engine="torch"
+  README: | [BAAI/bge-large-en-v1.5](https://huggingface.co/BAAI/bge-large-en-v1.5) | 1024 | 512 |  **64.23** | **54.29** |  46.08 | 87.12 | 60.03 | 83.11 | 31.61 | 75.97
+  README: | [BAAI/bge-base-en-v1.5](https://huggingface.co/BAAI/bge-base-en-v1.5) |  768 | 512 | 63.55 | 53.25 |   45.77 | 86.55 | 58.86 | 82.4 | 31.07 | 75.53 |  
+  README: | [BAAI/bge-small-en-v1.5](https://huggingface.co/BAAI/bge-small-en-v1.5) |  384 | 512 | 62.17 |51.68 | 43.82 |  84.92 | 58.36 | 81.59 | 30.12 | 74.14 |  
+  README: | [**BAAI/bge-large-zh-v1.5**](https://huggingface.co/BAAI/bge-large-zh-v1.5) | 1024 |  **64.53** | 70.46 | 56.25 | 81.6 | 69.13 | 65.84 | 48.99 |  
+  README: | [BAAI/bge-base-zh-v1.5](https://huggingface.co/BAAI/bge-base-zh-v1.5) | 768 |  63.13 | 69.49 | 53.72 | 79.75 | 68.07 | 65.39 | 47.53 |  
+  README: | [BAAI/bge-small-zh-v1.5](https://huggingface.co/BAAI/bge-small-zh-v1.5) | 512 | 57.82 | 61.77 | 49.11 | 70.41 | 63.96 | 60.92 | 44.18 |   
+  README: | bge-base-zh-v1.5 | 66.49 | 63.25 | 57.02 | 29.74 | 80.47 | 84.88 | 63.64 |  
+  README: | bge-large-zh-v1.5 | 65.74 | 63.39 | 57.03 | 28.74 | 83.45 | 85.44 | 63.97 |  
+Cached model size: 768K	/home/nithish/.cache/huggingface/hub/models--sentence-transformers--all-MiniLM-L6-v2
+tfidf: fit_seconds=0.0548, max_rss_mib=127.62, tracemalloc_mib=1.60, mrr=0.8875
+minilm_warm: fit_seconds=1.4946, max_rss_mib=846.02, tracemalloc_mib=13.71, mrr=0.6842
+bge_small_warm: fit_seconds=4.4527, max_rss_mib=1193.40, tracemalloc_mib=14.94, mrr=0.7769
+Loading weights:   0%|          | 0/199 [00:00<?, ?it/s]Loading weights: 100%|██████████| 199/199 [00:00<00:00, 12286.61it/s]
+bge_small_with_instruction_diagnostic: {'recall_at_1': 0.45, 'recall_at_3': 0.6333333333333333, 'recall_at_5': 0.7305555555555555, 'mrr': 0.7691666666666667} {'mean': 16.03159211660265, 'p50': 15.971122000337346, 'p95': 16.901359250186943}
