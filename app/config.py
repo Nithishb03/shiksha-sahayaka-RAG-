@@ -65,13 +65,12 @@ class AppConfig:
     )
     REDIS_SESSION_TTL = int(os.getenv("REDIS_SESSION_TTL", "3600"))
 
-    QDRANT_URL = os.getenv("QDRANT_URL")
-    QDRANT_API_KEY = os.getenv("QDRANT_API_KEY")
-    QDRANT_COLLECTION = os.getenv("QDRANT_COLLECTION", "shiksha_sahayaka_docs")
-    QDRANT_DENSE_MODEL = os.getenv(
-        "QDRANT_DENSE_MODEL", "sentence-transformers/all-minilm-l6-v2"
-    )
-    QDRANT_SPARSE_MODEL = os.getenv("QDRANT_SPARSE_MODEL", "qdrant/bm25")
+    WEAVIATE_URL = os.getenv("WEAVIATE_URL")
+    WEAVIATE_API_KEY = os.getenv("WEAVIATE_API_KEY")
+    WEAVIATE_COLLECTION = os.getenv("WEAVIATE_COLLECTION", "ShikshaSahayakaDocs")
+    EMBEDDING_MODEL = os.getenv("EMBEDDING_MODEL", "gemini-embedding-001")
+    EMBEDDING_DIMENSIONS = int(os.getenv("EMBEDDING_DIMENSIONS", "768"))
+    # Cosine similarity is 1 - Weaviate cosine distance; calibrate on real queries.
     RETRIEVAL_SCORE_THRESHOLD = float(os.getenv("RETRIEVAL_SCORE_THRESHOLD", "0.025"))
 
     LOG_LEVEL = os.getenv("LOG_LEVEL", "INFO")
@@ -82,13 +81,13 @@ class AppConfig:
             key: getattr(cls, key)
             for key in (
                 "FLASK_ENV", "SECRET_KEY", "GEMINI_API_KEY", "INGEST_API_KEY",
-                "QDRANT_URL", "QDRANT_API_KEY", "REDIS_URL",
+                "WEAVIATE_URL", "WEAVIATE_API_KEY", "REDIS_URL",
             )
         }
         if str(values.get("FLASK_ENV", "development")).lower() == "production":
             required = (
                 "SECRET_KEY", "GEMINI_API_KEY", "INGEST_API_KEY",
-                "QDRANT_URL", "QDRANT_API_KEY", "REDIS_URL",
+                "WEAVIATE_URL", "WEAVIATE_API_KEY", "REDIS_URL",
             )
             placeholders = ("replace-with-", "your-", "your_", "AIza_your_")
             missing = [
