@@ -17,6 +17,10 @@ from app.config import AppConfig
 logger = logging.getLogger(__name__)
 
 
+class GeminiEmbeddingRateLimitError(RuntimeError):
+    """Raised when Gemini's embedding quota remains exhausted after retries."""
+
+
 class WeaviateVectorStoreService:
     """Store document chunks in Weaviate and retrieve them with cosine similarity."""
 
@@ -68,8 +72,13 @@ class WeaviateVectorStoreService:
                     type(exc).__name__,
                     message,
                 )
-                if not is_rate_limit or attempt == 2:
+                if not is_rate_limit:
                     raise
+                if attempt == 2:
+                    raise GeminiEmbeddingRateLimitError(
+                        "Gemini embedding quota is temporarily exhausted. "
+                        "Wait at least 60 seconds before retrying the PDF upload."
+                    ) from exc
 
                 # Honor Google's retry hint when present; otherwise use
                 # bounded exponential backoff. Never log API credentials.
@@ -144,8 +153,10 @@ class WeaviateVectorStoreService:
         if not prepared:
             raise ValueError("No readable text was found in this PDF.")
 
-        for start in range(0, len(prepared), 64):
-            batch = prepared[start : start + 64]
+        # Use larger batches to minimize API calls against the Gemini free-tier
+        # requests-per-minute quota (100 requests/minute).
+        for start in range(0, len(prepared), 100):
+            batch = prepared[start : start + 100]
             vectors = self._embed(
                 [item[0] for item in batch], task_type="RETRIEVAL_DOCUMENT"
             )
