@@ -74,6 +74,11 @@ class RAGService:
             return self.refusal("retrieval_error"), None
 
         threshold = float(AppConfig.RETRIEVAL_SCORE_THRESHOLD)
+        logger.info(
+            "RAG retrieval completed: query_length=%d candidates=%d threshold=%.3f scores=%s",
+            len(user_query), len(retrieved or []), threshold,
+            [round(float(item.get("score", 0.0)), 4) for item in (retrieved or []) if isinstance(item, dict)],
+        )
         chunks = []
         for chunk in retrieved or []:
             if not isinstance(chunk, dict) or not chunk.get("chunk_id") or not chunk.get("text"):
@@ -85,6 +90,7 @@ class RAGService:
             if score >= threshold:
                 chunks.append(chunk)
         if not chunks:
+            logger.warning("RAG refused: no retrieved chunks met score threshold %.3f", threshold)
             return self.refusal("insufficient_retrieval_score"), None
 
         chunk_map = {chunk["chunk_id"]: chunk for chunk in chunks}
@@ -99,10 +105,18 @@ class RAGService:
         generated = getattr(llm_result, "rag_answer", None)
         if not isinstance(generated, RAGAnswer):
             return self.refusal("invalid_model_output"), llm_result
+        logger.info(
+            "RAG model result: grounded=%s model_citations=%d refusal_reason=%s retrieved_chunks=%d",
+            generated.grounded, len(generated.citations), generated.refusal_reason, len(chunks),
+        )
         if not generated.grounded:
             return self.refusal(generated.refusal_reason or "insufficient_evidence"), llm_result
 
         citations = self._verified_citations(generated, chunk_map)
+        logger.info(
+            "RAG citation verification: accepted=%d submitted=%d",
+            len(citations), len(generated.citations),
+        )
         if not citations:
             return self.refusal("no_valid_citations"), llm_result
         if generated.conflicting_sources and len(citations) < 2:
