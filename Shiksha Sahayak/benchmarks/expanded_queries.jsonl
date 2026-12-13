@@ -1,0 +1,60 @@
+{"query": "Why do conventional CCTV systems pose a privacy risk even when nothing unusual happens?", "relevant_ids": ["privwatch-p13", "privwatch-p16", "privwatch-p19"]}
+{"query": "What central design question motivated the creation of PrivWatch?", "relevant_ids": ["privwatch-p13"]}
+{"query": "How does PrivWatch differ from Bilal et al.'s SmartGuard framework?", "relevant_ids": ["privwatch-p14"]}
+{"query": "Why does PrivWatch avoid pose or keypoint extraction unlike some object-oriented anomaly detectors?", "relevant_ids": ["privwatch-p14", "privwatch-p17"]}
+{"query": "Which two foundational neural network papers does PrivWatch combine for spatial and temporal modelling?", "relevant_ids": ["privwatch-p15"]}
+{"query": "What three activity classes does the PrivWatch classifier recognise?", "relevant_ids": ["privwatch-p16", "privwatch-p17", "privwatch-p26"]}
+{"query": "What are the five main stages of the PrivWatch project methodology?", "relevant_ids": ["privwatch-p16", "privwatch-p17"]}
+{"query": "What deployment and input-source limitations bound the current PrivWatch prototype?", "relevant_ids": ["privwatch-p17"]}
+{"query": "Why does PrivWatch argue that architectural privacy is easier to trust than a written retention policy?", "relevant_ids": ["privwatch-p13"]}
+{"query": "Which related works in the literature review point toward federated training for future versions of PrivWatch?", "relevant_ids": ["privwatch-p15", "privwatch-p50"]}
+{"query": "What four rules define PrivWatch's 'privacy by procedure' approach?", "relevant_ids": ["privwatch-p20"]}
+{"query": "How does MobileNetV2 reduce computation and parameter count for edge-class hardware?", "relevant_ids": ["privwatch-p20"]}
+{"query": "What is the role of the forget, input, and output gates in an LSTM cell?", "relevant_ids": ["privwatch-p21"]}
+{"query": "How many frames are in a PrivWatch clip window, and what tensor dimensions flow from MobileNetV2 into the LSTM?", "relevant_ids": ["privwatch-p21", "privwatch-p36"]}
+{"query": "Why does PrivWatch use a 0.35 probability cutoff instead of a standard 0.5 threshold or argmax?", "relevant_ids": ["privwatch-p22", "privwatch-p44"]}
+{"query": "How does PrivWatch define 'data lifetime' as a systems design constraint?", "relevant_ids": ["privwatch-p22"]}
+{"query": "How does a circular buffer of size 16 enable dense temporal classification while bounding RAM usage?", "relevant_ids": ["privwatch-p23"]}
+{"query": "Why is dropping Python object references not enough to erase video frames from memory?", "relevant_ids": ["privwatch-p23"]}
+{"query": "Why did the authors choose PyAV instead of OpenCV's default reader for uploaded web video streams?", "relevant_ids": ["privwatch-p23"]}
+{"query": "Which library does the PrivWatch dashboard use to monitor process-level disk and I/O counters?", "relevant_ids": ["privwatch-p24", "privwatch-p40"]}
+{"query": "In the PrivWatch glossary, what do PTS, VFR, and VAD stand for?", "relevant_ids": ["privwatch-p24"]}
+{"query": "How are incoming frames resized and normalised before being fed to the classifier?", "relevant_ids": ["privwatch-p26", "privwatch-p28", "privwatch-p36"]}
+{"query": "What fields are allowed in the AlertRegistry, and what visual data is strictly forbidden from it?", "relevant_ids": ["privwatch-p26", "privwatch-p32"]}
+{"query": "How much pre-event and post-event footage is saved when an anomaly incident closes?", "relevant_ids": ["privwatch-p26", "privwatch-p27", "privwatch-p32"]}
+{"query": "Why are pre-event and post-event buffers controlled by presentation timestamps instead of frame counts?", "relevant_ids": ["privwatch-p27", "privwatch-p32", "privwatch-p38"]}
+{"query": "Why must PrivWatch preserve BGR channel order instead of converting decoded frames to RGB?", "relevant_ids": ["privwatch-p28", "privwatch-p46", "privwatch-p47"]}
+{"query": "If both Fight and Collapse cross the 0.35 threshold at the same time, which class takes priority?", "relevant_ids": ["privwatch-p26", "privwatch-p28", "privwatch-p38", "privwatch-p54"]}
+{"query": "What are the six functional modules along the PrivWatch processing data path?", "relevant_ids": ["privwatch-p29"]}
+{"query": "Why does the dual-pipeline design run both RAW and Sterile modes with the exact same model and thresholds?", "relevant_ids": ["privwatch-p29", "privwatch-p30"]}
+{"query": "What are the three states in an anomaly incident's lifecycle, and how are duplicate alerts prevented during a long fight?", "relevant_ids": ["privwatch-p32", "privwatch-p38", "privwatch-p45"]}
+{"query": "How do SterileSession, VolatileBuffer, and TimedPreBuffer divide responsibilities in the Sterile Room?", "relevant_ids": ["privwatch-p31"]}
+{"query": "What happens if the operating system pages memory to swap or generates a core dump during inference?", "relevant_ids": ["privwatch-p23", "privwatch-p33"]}
+{"query": "Why does PrivWatch explicitly state that the Sterile Room is not a trusted execution environment (TEE)?", "relevant_ids": ["privwatch-p17", "privwatch-p23", "privwatch-p33", "privwatch-p49"]}
+{"query": "What modules live inside the privwatch/ package versus the sterile_room/ package?", "relevant_ids": ["privwatch-p35"]}
+{"query": "How does ActionModel avoid downloading ImageNet backbone weights when loading an offline project checkpoint?", "relevant_ids": ["privwatch-p35", "privwatch-p36", "privwatch-p53"]}
+{"query": "How does ActionModel reshape the 5D input clip tensor to pass frames through MobileNetV2 and then into the LSTM?", "relevant_ids": ["privwatch-p36", "privwatch-p53"]}
+{"query": "What does decode_frames_from_bytes do if a video container lacks presentation timestamps or has no video stream?", "relevant_ids": ["privwatch-p37"]}
+{"query": "Is MemorySanitizer's zero-filling already called on every single frame eviction from VolatileBuffer?", "relevant_ids": ["privwatch-p38", "privwatch-p46", "privwatch-p50"]}
+{"query": "How does CompressedFrame reduce the RAM footprint of the 5-second pre-event and post-event buffers?", "relevant_ids": ["privwatch-p31", "privwatch-p38", "privwatch-p45", "privwatch-p55"]}
+{"query": "How does IncidentWriter prevent partial or duplicate incident files when writing MP4 clips and JSON sidecars?", "relevant_ids": ["privwatch-p32", "privwatch-p38"]}
+{"query": "What message types does SterileInferenceWorker send over the queue, and why does it avoid calling Streamlit APIs directly?", "relevant_ids": ["privwatch-p32", "privwatch-p39"]}
+{"query": "How does the Streamlit dashboard reset state when a user uploads a new video file?", "relevant_ids": ["privwatch-p40"]}
+{"query": "What are the default values of SEQ_LEN, IMG_SIZE, JPEG quality, and pre/post-event duration in privwatch/config.py?", "relevant_ids": ["privwatch-p40"]}
+{"query": "How many total automated test methods are in the PrivWatch repository, and which test file covers atomic incident persistence?", "relevant_ids": ["privwatch-p41", "privwatch-p46"]}
+{"query": "What does test_phase2a_remediation.py verify in the test suite?", "relevant_ids": ["privwatch-p41"]}
+{"query": "What validation accuracy and best epoch were verified for models/best_model.pth?", "relevant_ids": ["privwatch-p43", "privwatch-p45", "privwatch-p49"]}
+{"query": "How many parameter tensors and bytes are in the evaluated PrivWatch checkpoint file?", "relevant_ids": ["privwatch-p43"]}
+{"query": "How many clips are in the training and validation splits for Normal, Fight, and Collapse?", "relevant_ids": ["privwatch-p28", "privwatch-p44"]}
+{"query": "Were per-class recall, false-negative rate, and a confusion matrix recorded for the 0.35 threshold run?", "relevant_ids": ["privwatch-p44", "privwatch-p46"]}
+{"query": "What observable differences appear in the dashboard storage audit between RAW mode and Sterile mode?", "relevant_ids": ["privwatch-p30", "privwatch-p40", "privwatch-p44", "privwatch-p45"]}
+{"query": "Why did the authors change the design from metadata-only alerts to also saving a short incident video clip?", "relevant_ids": ["privwatch-p46"]}
+{"query": "How can a deployment enforce strictly zero video retention on disk if even short incident clips are unacceptable?", "relevant_ids": ["privwatch-p46"]}
+{"query": "What happens if someone switches the video decoding library or alters colour order without retraining the model?", "relevant_ids": ["privwatch-p28", "privwatch-p46", "privwatch-p47"]}
+{"query": "What process-isolation and OS-level improvements are proposed in future work to reduce swap and allocator exposure?", "relevant_ids": ["privwatch-p50"]}
+{"query": "What security measures are suggested for incident clips and event logs in future scope?", "relevant_ids": ["privwatch-p50"]}
+{"query": "What technical and soft skills did the team record as learning outcomes in Chapter 6?", "relevant_ids": ["privwatch-p50", "privwatch-p51"]}
+{"query": "In Listing A.1 of Appendix A, what layers make up ActionModel in privwatch/model.py?", "relevant_ids": ["privwatch-p53"]}
+{"query": "How does Listing A.2 compute the final video-level decision string from per-window probabilities?", "relevant_ids": ["privwatch-p54"]}
+{"query": "How does CompressedFrame.from_bgr in Appendix A encode frames, and what error does it raise on failure?", "relevant_ids": ["privwatch-p55"]}
+{"query": "What three static helper methods are implemented in MemorySanitizer in Listing A.4?", "relevant_ids": ["privwatch-p38", "privwatch-p56"]}
