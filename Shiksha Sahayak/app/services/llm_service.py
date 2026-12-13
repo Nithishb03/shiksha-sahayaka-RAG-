@@ -133,9 +133,7 @@ class LLMService:
         ]
         skipped_models = set(configured_models) - set(available_models)
         for skipped in sorted(skipped_models):
-            remaining = self._quota_manager.get_status(skipped).remaining_seconds(
-                self._quota_manager._clock()
-            )
+            remaining = self._quota_manager.remaining_seconds(skipped)
             logger.info(
                 "Skipping model %s during quota cooldown (%.1fs remaining)",
                 skipped, remaining,
@@ -177,7 +175,7 @@ class LLMService:
                     logger.warning(
                         "Model %s placed in quota cooldown for %.1fs (failure %s)",
                         candidate,
-                        status.remaining_seconds(self._quota_manager._clock()),
+                        self._quota_manager.remaining_seconds(candidate),
                         status.quota_failures,
                     )
                 if category == "non_retryable":
