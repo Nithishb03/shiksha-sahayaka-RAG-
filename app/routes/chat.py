@@ -305,21 +305,21 @@ def health_check():
 
     try:
         rag_service = getattr(current_app, 'rag_service', None)
-        qdrant_service = getattr(rag_service, 'vector_service', None)
-        qdrant_healthy = bool(qdrant_service and qdrant_service.health_check())
+        vector_service = getattr(rag_service, 'vector_service', None)
+        weaviate_healthy = bool(vector_service and vector_service.health_check())
     except Exception:
-        logger.warning("Qdrant health check failed.")
+        logger.warning("Weaviate health check failed.")
 
     required_config = (
         'SECRET_KEY', 'INGEST_API_KEY', 'GEMINI_API_KEY',
         'WEAVIATE_URL', 'WEAVIATE_API_KEY', 'REDIS_URL',
     )
     config_healthy = all(bool(current_app.config.get(key)) for key in required_config)
-    healthy = redis_healthy and qdrant_healthy and config_healthy
+    healthy = redis_healthy and weaviate_healthy and config_healthy
     return jsonify({
         'status': 'healthy' if healthy else 'degraded',
         'redis': 'connected' if redis_healthy else 'disconnected',
-        'qdrant': 'connected' if qdrant_healthy else 'disconnected',
+        'weaviate': 'connected' if weaviate_healthy else 'disconnected',
         'configuration': 'complete' if config_healthy else 'incomplete',
         'timestamp': datetime.now(timezone.utc).isoformat(),
     }), (200 if healthy else 503)
