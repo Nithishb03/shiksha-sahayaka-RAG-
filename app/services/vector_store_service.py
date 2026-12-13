@@ -42,14 +42,24 @@ class WeaviateVectorStoreService:
     def _embed(self, texts, task_type):
         if not self.embedding_client:
             raise RuntimeError("Gemini embeddings are not configured.")
-        response = self.embedding_client.models.embed_content(
-            model=self.config.EMBEDDING_MODEL,
-            contents=texts,
-            config=types.EmbedContentConfig(
-                task_type=task_type,
-                output_dimensionality=self.config.EMBEDDING_DIMENSIONS,
-            ),
-        )
+        try:
+            response = self.embedding_client.models.embed_content(
+                model=self.config.EMBEDDING_MODEL,
+                contents=texts,
+                config=types.EmbedContentConfig(
+                    task_type=task_type,
+                    output_dimensionality=self.config.EMBEDDING_DIMENSIONS,
+                ),
+            )
+        except Exception as exc:
+            # Keep credentials out of logs while exposing Google's actual
+            # exception class and response message for deployment diagnosis.
+            logger.error(
+                "Gemini embedding API request failed (%s): %s",
+                type(exc).__name__,
+                str(exc),
+            )
+            raise
         embeddings = [
             list(item.values or []) for item in (response.embeddings or [])
         ]
