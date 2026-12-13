@@ -1,0 +1,3 @@
+# Optional dependencies for local embedding-model evaluation only.
+# These are deliberately separate from production requirements.txt.
+sentence-transformers>=3.0,<6
