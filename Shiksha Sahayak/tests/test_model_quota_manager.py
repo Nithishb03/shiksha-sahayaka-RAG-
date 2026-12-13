@@ -86,9 +86,10 @@ class FakeRedis:
     def set(self, key, value, ex=None):
         self.data[key] = str(value)
 
-    def eval(self, script, numkeys, key, base, maximum, now, message, retention, local_failures=0):
+    def eval(self, script, numkeys, key, reset_key, base, maximum, now, message, retention, local_failures=0):
         if self.fail:
             raise ConnectionError("Redis unavailable")
+        self.data.pop(reset_key, None)
         state = self.data.setdefault(key, {})
         failures = max(
             int(state.get("quota_failures", 0)),
