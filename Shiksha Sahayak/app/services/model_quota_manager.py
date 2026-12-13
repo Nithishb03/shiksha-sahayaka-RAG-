@@ -46,6 +46,10 @@ class ModelQuotaManager:
         """Return False while this model is in its quota cooldown."""
         return self.get_status(model).remaining_seconds(self._clock()) <= 0
 
+    def remaining_seconds(self, model: str) -> float:
+        """Return the active cooldown duration for a model."""
+        return self.get_status(model).remaining_seconds(self._clock())
+
     def record_quota_error(self, model: str, error: Exception) -> ModelQuotaStatus:
         """Apply an exponential cooldown after a quota/rate-limit response."""
         now = self._clock()
