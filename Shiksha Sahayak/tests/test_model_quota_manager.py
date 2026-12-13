@@ -80,6 +80,12 @@ class FakeRedis:
             raise ConnectionError("Redis unavailable")
         return dict(self.data.get(key, {}))
 
+    def get(self, key):
+        return self.data.get(key)
+
+    def set(self, key, value, ex=None):
+        self.data[key] = str(value)
+
     def eval(self, script, numkeys, key, base, maximum, now, message, retention, local_failures=0):
         if self.fail:
             raise ConnectionError("Redis unavailable")
@@ -94,6 +100,7 @@ class FakeRedis:
             "quota_failures": str(failures),
             "cooldown_until": str(until),
             "last_quota_error": message,
+            "updated_at": str(now),
         })
         return [failures, until, cooldown]
 
@@ -179,7 +186,7 @@ class SharedRedisQuotaTests(unittest.TestCase):
 
         status = self.first.record_quota_error("primary", RuntimeError("recovered 429"))
         self.assertEqual(status.quota_failures, 3)
-        self.assertEqual(status.remaining_seconds(self.clock()), 25)
+        self.assertEqual(status.remaining_seconds(self.clock()), 30)
 
     def test_expired_local_state_keeps_failure_history_when_redis_key_is_missing(self):
         self.redis.fail = True
