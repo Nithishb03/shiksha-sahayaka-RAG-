@@ -35,3 +35,5 @@ jobs:
         run: pip check
       - name: Compile application
         run: python -m compileall -q app
+      - name: Run unit tests
+        run: python -m unittest discover -s tests -v
