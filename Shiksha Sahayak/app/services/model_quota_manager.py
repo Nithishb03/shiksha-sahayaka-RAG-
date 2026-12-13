@@ -138,6 +138,16 @@ class ModelQuotaManager:
                     cooldown_until=float(result[1]),
                     last_quota_error=message,
                 )
+                # Keep a process-local shadow so this instance can continue
+                # the failure history if Redis becomes unavailable later.
+                with self._lock:
+                    previous = self._states.get(model)
+                    if previous is None or (
+                        status.quota_failures, status.cooldown_until
+                    ) > (
+                        previous.quota_failures, previous.cooldown_until
+                    ):
+                        self._states[model] = status
                 return status
             except Exception as exc:
                 logger.warning("Redis quota update failed; using local state: %s", exc)
