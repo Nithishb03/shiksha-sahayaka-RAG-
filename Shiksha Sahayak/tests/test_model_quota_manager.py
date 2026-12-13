@@ -139,6 +139,25 @@ class SharedRedisQuotaTests(unittest.TestCase):
         self.assertEqual(status.quota_failures, 1)
         self.assertFalse(self.first.is_available("primary"))
 
+    def test_shared_redis_cooldown_expires_automatically(self):
+        self.first.record_quota_error("primary", RuntimeError("429"))
+        self.assertFalse(self.second.is_available("primary"))
+
+        self.clock.advance(10)
+
+        self.assertTrue(self.second.is_available("primary"))
+
+    def test_local_cooldown_survives_redis_recovery_without_shared_key(self):
+        self.redis.fail = True
+        self.first.record_quota_error("primary", RuntimeError("429"))
+        self.redis.fail = False
+
+        # A recovered Redis connection with no stored key must not erase
+        # the cooldown recorded locally while Redis was unavailable.
+        self.assertFalse(self.first.is_available("primary"))
+        self.clock.advance(10)
+        self.assertTrue(self.first.is_available("primary"))
+
 
 if __name__ == "__main__":
     unittest.main()
