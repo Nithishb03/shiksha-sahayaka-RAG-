@@ -20,7 +20,7 @@ The app listens on port 5000 by default. For local HTTP testing, set `SESSION_CO
 
 ## Phase 1: retrieval and cloud services
 
-Qdrant Cloud stores document chunks and metadata. Dense and sparse retrieval are fused using Reciprocal Rank Fusion (RRF). Enable Qdrant Cloud Inference for the configured dense and sparse models. Upstash Redis uses a TLS `rediss://` connection for persistent conversation memory. Redis and Qdrant credentials are needed for live service use, not for the offline tests.
+Weaviate Cloud stores document chunks and metadata. Gemini `gemini-embedding-001` generates 768-dimensional vectors using `RETRIEVAL_DOCUMENT` for chunks and `RETRIEVAL_QUERY` for questions. Conversation memory is held in the current function instance only; it can reset on cold starts or across instances. Weaviate and Gemini credentials are needed for live RAG service use, not for offline tests.
 
 ## Phase 2: fail-closed answers and citations
 
@@ -54,7 +54,7 @@ Run the deterministic golden-dataset evaluation and quality gates:
 python evals/run_evaluation.py
 ```
 
-The offline evaluation uses the real `RAGService` and citation verifier with deterministic mock retrieval and LLM responses. It writes `evals/latest_report.json` and `evals/latest_report.md`; these generated reports are gitignored. The quality gates cover retrieval hit rate, citation validity, grounded-answer accuracy, and refusal accuracy. No Qdrant, Redis, Gemini credentials, or paid LLM calls are needed.
+The offline evaluation uses the real `RAGService` and citation verifier with deterministic mock retrieval and LLM responses. It writes `evals/latest_report.json` and `evals/latest_report.md`; these generated reports are gitignored. The quality gates cover retrieval hit rate, citation validity, grounded-answer accuracy, and refusal accuracy. No Weaviate, Redis, Gemini credentials, or paid LLM calls are needed.
 
 ### Optional live evaluation
 
@@ -73,7 +73,7 @@ A healthy status requires Weaviate and Gemini embedding connectivity. Successful
 
 ## Production configuration
 
-Set `FLASK_ENV=production` and provide non-placeholder values for `SECRET_KEY`, `INGEST_API_KEY`, `GEMINI_API_KEY`, `WEAVIATE_URL` and `WEAVIATE_API_KEY`. Production does not silently fall back to ephemeral conversation memory when Redis is unavailable.
+Set `FLASK_ENV=production` and provide non-placeholder values for `SECRET_KEY`, `INGEST_API_KEY`, `GEMINI_API_KEY`, `WEAVIATE_URL` and `WEAVIATE_API_KEY`. Conversation memory is intentionally ephemeral on Vercel; no Redis service is required.
 
 
 ## Production Deployment (Vercel + Weaviate Cloud + Gemini)
