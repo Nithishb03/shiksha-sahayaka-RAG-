@@ -81,7 +81,7 @@ class LLMService:
         """Try the primary Gemini model, then configured quota-aware fallbacks."""
         primary = primary_model or self.config.LLM_MODEL
         models = (primary,) + tuple(
-            model for model in self.config.LLM_FALLBACK_MODELS if model != primary
+            model for model in getattr(self.config, "LLM_FALLBACK_MODELS", ()) if model != primary
         )
         last_error = None
         for index, model in enumerate(models):
