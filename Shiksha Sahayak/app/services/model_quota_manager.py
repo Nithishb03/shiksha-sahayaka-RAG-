@@ -92,7 +92,7 @@ class ModelQuotaManager:
             data = self._redis.hgetall(self._key(model))
             local_status = self._local_status(model)
             reset_at = float(self._redis.get(self._reset_key(model)) or 0)
-            if reset_at >= local_status.updated_at and reset_at > 0:
+            if reset_at > local_status.updated_at and reset_at > 0:
                 return ModelQuotaStatus(model, 0, 0.0, None, reset_at)
             if not data:
                 # Keep local failure history even after its cooldown expires.
