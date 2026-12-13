@@ -1,9 +1,10 @@
 """Local vector-store helpers for uploaded notes.
 
-This uses TF-IDF retrieval so PDF search works without downloading embedding
-models from Hugging Face during app startup.
+TF-IDF keeps retrieval local. Content fingerprints let repeated uploads reuse
+an existing fitted index instead of rebuilding it.
 """
 
+import hashlib
 import logging
 import os
 import pickle
@@ -19,6 +20,22 @@ from sklearn.metrics.pairwise import cosine_similarity
 logger = logging.getLogger(__name__)
 
 
+def _content_fingerprint(documents) -> str:
+    """Return a deterministic SHA-256 fingerprint of ordered document text.
+
+    Metadata and filenames are intentionally excluded: uploading the same
+    extracted content under a different filename is still a duplicate.
+    Length-prefixing prevents ambiguous concatenations.
+    """
+    digest = hashlib.sha256()
+    for document in documents:
+        text = document.get("page_content", "")
+        encoded = text.encode("utf-8")
+        digest.update(len(encoded).to_bytes(8, byteorder="big"))
+        digest.update(encoded)
+    return digest.hexdigest()
+
+
 class LocalVectorDB:
     """Small persisted vector database with a Chroma-like search method."""
 
@@ -29,11 +46,15 @@ class LocalVectorDB:
         matrix,
         document_name=None,
         query_cache_size=None,
+        content_fingerprint=None,
+        ingestion_skipped=False,
     ):
         self.documents = documents
         self.vectorizer = vectorizer
         self.matrix = matrix
         self.document_name = document_name
+        self.content_fingerprint = content_fingerprint or _content_fingerprint(documents)
+        self.ingestion_skipped = ingestion_skipped
         configured_size = (
             os.getenv("QUERY_VECTOR_CACHE_SIZE", "256")
             if query_cache_size is None
@@ -44,12 +65,7 @@ class LocalVectorDB:
         self._query_cache_lock = threading.Lock()
 
     def _get_query_vector(self, query: str):
-        """Transform a query once and reuse its vector for repeated searches.
-
-        The cache is bounded per LocalVectorDB instance. Setting
-        QUERY_VECTOR_CACHE_SIZE=0 disables it. Cached vectors are process-local
-        and are never persisted, so the stored index format remains unchanged.
-        """
+        """Transform a query once and reuse its vector for repeated searches."""
         if self.query_cache_size == 0:
             return self.vectorizer.transform([query])
 
@@ -91,6 +107,8 @@ class LocalVectorDB:
 class VectorStoreService:
     """Converts document chunks into local TF-IDF vectors and stores them."""
 
+    _write_lock = threading.Lock()
+
     def __init__(self):
         self.persist_directory = os.getenv("CHROMA_PERSIST_DIRECTORY", "./chroma_db")
         self.store_path = Path(self.persist_directory) / "tfidf_store.pkl"
@@ -100,19 +118,9 @@ class VectorStoreService:
         if self.store_path.exists():
             self.store_path.unlink()
 
-    def create_and_save_db(
-        self,
-        chunks: List,
-        collection_name: str = "shiksha_notes",
-        document_name: str = None,
-    ):
-        """Vectorize chunks and persist them to disk."""
-        if not chunks:
-            self.clear_store()
-            logger.warning("No chunks provided to vectorize.")
-            return None
-
-        documents = [
+    @staticmethod
+    def _serialize_documents(chunks):
+        return [
             {
                 "page_content": getattr(chunk, "page_content", ""),
                 "metadata": getattr(chunk, "metadata", {}),
@@ -120,36 +128,77 @@ class VectorStoreService:
             for chunk in chunks
             if getattr(chunk, "page_content", "").strip()
         ]
+
+    def _write_store(self, vector_db, collection_name):
+        """Atomically replace the persisted index after it is fully serialized."""
+        Path(self.persist_directory).mkdir(parents=True, exist_ok=True)
+        temporary_path = self.store_path.with_suffix(self.store_path.suffix + ".tmp")
+        payload = {
+            "documents": vector_db.documents,
+            "vectorizer": vector_db.vectorizer,
+            "matrix": vector_db.matrix,
+            "collection_name": collection_name,
+            "document_name": vector_db.document_name,
+            "content_fingerprint": vector_db.content_fingerprint,
+        }
+        with self._write_lock:
+            try:
+                with temporary_path.open("wb") as store_file:
+                    pickle.dump(payload, store_file)
+                    store_file.flush()
+                    os.fsync(store_file.fileno())
+                temporary_path.replace(self.store_path)
+            finally:
+                if temporary_path.exists():
+                    temporary_path.unlink()
+
+    def create_and_save_db(
+        self,
+        chunks: List,
+        collection_name: str = "shiksha_notes",
+        document_name: str = None,
+    ):
+        """Reuse an identical index, otherwise fit and persist a fresh TF-IDF index."""
+        documents = self._serialize_documents(chunks)
         if not documents:
             self.clear_store()
             logger.warning("No text found in uploaded document.")
             return None
 
-        self.clear_store()
+        fingerprint = _content_fingerprint(documents)
+
+        # Compare against the active persisted index before fitting TF-IDF.
+        existing_db = self.load_existing_db(collection_name=collection_name)
+        if existing_db and existing_db.content_fingerprint == fingerprint:
+            existing_db.document_name = document_name or existing_db.document_name
+            existing_db.ingestion_skipped = True
+            # Keep the fitted vectorizer and matrix untouched; only refresh the
+            # display name and fingerprint metadata in the existing pickle.
+            self._write_store(existing_db, collection_name)
+            logger.info(
+                "Duplicate document content detected; reused existing TF-IDF index (%s).",
+                existing_db.document_name,
+            )
+            return existing_db
+
         texts = [doc["page_content"] for doc in documents]
         vectorizer = TfidfVectorizer(stop_words="english", ngram_range=(1, 2))
         matrix = vectorizer.fit_transform(texts)
-        vector_db = LocalVectorDB(documents, vectorizer, matrix, document_name)
-
-        Path(self.persist_directory).mkdir(parents=True, exist_ok=True)
-        with self.store_path.open("wb") as store_file:
-            pickle.dump(
-                {
-                    "documents": documents,
-                    "vectorizer": vectorizer,
-                    "matrix": matrix,
-                    "collection_name": collection_name,
-                    "document_name": document_name,
-                },
-                store_file,
-            )
+        vector_db = LocalVectorDB(
+            documents,
+            vectorizer,
+            matrix,
+            document_name,
+            content_fingerprint=fingerprint,
+        )
+        self._write_store(vector_db, collection_name)
 
         logger.info("Saved %d chunks to local vector store.", len(documents))
         logger.info("Active document set to %s", document_name)
         return vector_db
 
     def load_existing_db(self, collection_name: str = "shiksha_notes"):
-        """Load an existing local vector database, if one has been created."""
+        """Load an existing local vector database, including legacy pickle files."""
         if not self.store_path.exists():
             logger.info("No existing local vector store found yet.")
             return None
@@ -157,9 +206,14 @@ class VectorStoreService:
         with self.store_path.open("rb") as store_file:
             data = pickle.load(store_file)
 
+        documents = data["documents"]
+        # Older stores do not contain a fingerprint. Compute it in memory so
+        # they participate in duplicate detection without requiring migration.
+        fingerprint = data.get("content_fingerprint") or _content_fingerprint(documents)
         return LocalVectorDB(
-            data["documents"],
+            documents,
             data["vectorizer"],
             data["matrix"],
             data.get("document_name"),
+            content_fingerprint=fingerprint,
         )
