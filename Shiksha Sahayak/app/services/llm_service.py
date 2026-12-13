@@ -53,7 +53,7 @@ class LLMResult:
 class LLMService:
     """Generate text and multimodal responses through the Google Gen AI SDK."""
 
-    def __init__(self) -> None:
+    def __init__(self, redis_client=None) -> None:
         self.config = AppConfig
         self.prompt_manager = PromptManager()
         self._client = self._create_client()
@@ -63,6 +63,14 @@ class LLMService:
             ),
             max_cooldown_seconds=getattr(
                 self.config, "LLM_QUOTA_MAX_COOLDOWN_SECONDS", 300
+            ),
+            redis_client=redis_client,
+            key_prefix=getattr(
+                self.config, "REDIS_QUOTA_KEY_PREFIX",
+                "shiksha_sahayaka:model_quota:",
+            ),
+            redis_retention_seconds=getattr(
+                self.config, "REDIS_QUOTA_RETENTION_SECONDS", 3600
             ),
         )
         logger.info("Gemini service initialized (model: %s)", self.config.LLM_MODEL)
