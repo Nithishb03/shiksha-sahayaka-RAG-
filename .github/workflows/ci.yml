@@ -22,9 +22,8 @@ jobs:
       SECRET_KEY: ci-dummy-secret-key
       INGEST_API_KEY: ci-dummy-ingest-key
       GEMINI_API_KEY: ci-dummy-gemini-key
-      QDRANT_URL: ""
-      QDRANT_API_KEY: ""
-      REDIS_URL: ""
+      WEAVIATE_URL: ""
+      WEAVIATE_API_KEY: ""
       SESSION_COOKIE_SECURE: "false"
     steps:
       - name: Check out repository
