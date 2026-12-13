@@ -1,0 +1,81 @@
+"""Unit tests for classified Gemini generation fallback."""
+import unittest
+from types import SimpleNamespace
+from unittest.mock import Mock
+
+from app.services.llm_service import LLMService
+
+
+class ProviderError(Exception):
+    def __init__(self, message, code):
+        super().__init__(message)
+        self.code = code
+
+
+class LLMFallbackTests(unittest.TestCase):
+    def setUp(self):
+        self.service = object.__new__(LLMService)
+        self.service.config = SimpleNamespace(LLM_FALLBACK_MODELS=("secondary-model",))
+        self.service._client = SimpleNamespace(
+            models=SimpleNamespace(generate_content=Mock())
+        )
+
+    def test_quota_error_uses_secondary_model(self):
+        expected = SimpleNamespace(text="recovered")
+        self.service._client.models.generate_content.side_effect = [
+            ProviderError("quota exceeded", 429),
+            expected,
+        ]
+
+        result = self.service._generate_with_fallback(
+            model="primary-model", contents="hello", config=None
+        )
+
+        self.assertIs(result, expected)
+        self.assertEqual(
+            [call.kwargs["model"] for call in self.service._client.models.generate_content.call_args_list],
+            ["primary-model", "secondary-model"],
+        )
+
+    def test_transient_server_error_uses_secondary_model(self):
+        expected = SimpleNamespace(text="recovered")
+        self.service._client.models.generate_content.side_effect = [
+            ProviderError("server unavailable", 503),
+            expected,
+        ]
+
+        result = self.service._generate_with_fallback(
+            model="primary-model", contents="hello", config=None
+        )
+
+        self.assertIs(result, expected)
+        self.assertEqual(self.service._client.models.generate_content.call_count, 2)
+
+    def test_non_retryable_error_does_not_call_secondary(self):
+        error = ProviderError("invalid API key", 401)
+        self.service._client.models.generate_content.side_effect = error
+
+        with self.assertRaises(ProviderError):
+            self.service._generate_with_fallback(
+                model="primary-model", contents="hello", config=None
+            )
+
+        self.assertEqual(self.service._client.models.generate_content.call_count, 1)
+
+    def test_error_classification(self):
+        self.assertEqual(
+            LLMService.classify_generation_error(ProviderError("rate limit", 429)),
+            "quota",
+        )
+        self.assertEqual(
+            LLMService.classify_generation_error(ProviderError("backend unavailable", 503)),
+            "transient",
+        )
+        self.assertEqual(
+            LLMService.classify_generation_error(ProviderError("invalid request", 400)),
+            "non_retryable",
+        )
+
+
+if __name__ == "__main__":
+    unittest.main()
