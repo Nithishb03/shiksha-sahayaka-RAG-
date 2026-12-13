@@ -1,10 +1,11 @@
 """Tests for the local TF-IDF vector store and query-vector cache."""
 
+import pickle
 import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 from sklearn.feature_extraction.text import TfidfVectorizer
 
@@ -92,6 +93,75 @@ class VectorStorePersistenceTests(unittest.TestCase):
             self.assertEqual(loaded.document_name, "biology.pdf")
             self.assertEqual(len(loaded._query_vector_cache), 0)
             self.assertTrue(loaded.similarity_search("photosynthesis"))
+
+
+    def test_duplicate_content_with_different_filename_reuses_index(self):
+        with tempfile.TemporaryDirectory() as directory:
+            service = VectorStoreService()
+            service.persist_directory = directory
+            service.store_path = Path(directory) / "tfidf_store.pkl"
+            original = [
+                SimpleNamespace(page_content="photosynthesis converts sunlight into energy", metadata={"page": 1}),
+                SimpleNamespace(page_content="plant roots absorb water", metadata={"page": 2}),
+            ]
+            first = service.create_and_save_db(original, document_name="biology.pdf")
+            original_matrix = first.matrix.copy()
+
+            renamed = [
+                SimpleNamespace(page_content=item.page_content, metadata={"source": "renamed.pdf"})
+                for item in original
+            ]
+            with patch.object(TfidfVectorizer, "fit_transform", side_effect=AssertionError("index must not be rebuilt")):
+                duplicate = service.create_and_save_db(renamed, document_name="new-name.pdf")
+
+            self.assertTrue(duplicate.ingestion_skipped)
+            self.assertEqual(duplicate.document_name, "new-name.pdf")
+            self.assertEqual(duplicate.content_fingerprint, first.content_fingerprint)
+            self.assertEqual((duplicate.matrix != original_matrix).nnz, 0)
+            loaded = service.load_existing_db()
+            self.assertEqual(loaded.document_name, "new-name.pdf")
+
+    def test_changed_content_builds_a_new_index(self):
+        with tempfile.TemporaryDirectory() as directory:
+            service = VectorStoreService()
+            service.persist_directory = directory
+            service.store_path = Path(directory) / "tfidf_store.pkl"
+            first = service.create_and_save_db(
+                [SimpleNamespace(page_content="photosynthesis converts sunlight into energy", metadata={})],
+                document_name="biology.pdf",
+            )
+            changed = service.create_and_save_db(
+                [SimpleNamespace(page_content="volcanoes release molten rock and ash", metadata={})],
+                document_name="geology.pdf",
+            )
+
+            self.assertFalse(changed.ingestion_skipped)
+            self.assertNotEqual(changed.content_fingerprint, first.content_fingerprint)
+            self.assertEqual(changed.document_name, "geology.pdf")
+
+    def test_legacy_index_without_fingerprint_supports_duplicate_detection(self):
+        with tempfile.TemporaryDirectory() as directory:
+            service = VectorStoreService()
+            service.persist_directory = directory
+            service.store_path = Path(directory) / "tfidf_store.pkl"
+            chunks = [
+                SimpleNamespace(page_content="photosynthesis converts sunlight into energy", metadata={}),
+                SimpleNamespace(page_content="plant roots absorb water", metadata={}),
+            ]
+            service.create_and_save_db(chunks, document_name="old.pdf")
+            with service.store_path.open("rb") as store_file:
+                payload = pickle.load(store_file)
+            payload.pop("content_fingerprint")
+            with service.store_path.open("wb") as store_file:
+                pickle.dump(payload, store_file)
+
+            duplicate = service.create_and_save_db(chunks, document_name="renamed-old.pdf")
+
+            self.assertTrue(duplicate.ingestion_skipped)
+            self.assertEqual(duplicate.document_name, "renamed-old.pdf")
+            with service.store_path.open("rb") as store_file:
+                migrated_payload = pickle.load(store_file)
+            self.assertTrue(migrated_payload["content_fingerprint"])
 
 
 if __name__ == "__main__":
