@@ -80,11 +80,14 @@ class FakeRedis:
             raise ConnectionError("Redis unavailable")
         return dict(self.data.get(key, {}))
 
-    def eval(self, script, numkeys, key, base, maximum, now, message, retention):
+    def eval(self, script, numkeys, key, base, maximum, now, message, retention, local_failures=0):
         if self.fail:
             raise ConnectionError("Redis unavailable")
         state = self.data.setdefault(key, {})
-        failures = int(state.get("quota_failures", 0)) + 1
+        failures = max(
+            int(state.get("quota_failures", 0)),
+            int(local_failures),
+        ) + 1
         cooldown = min(float(base) * (2 ** (failures - 1)), float(maximum))
         until = float(now) + cooldown
         state.update({
@@ -156,6 +159,36 @@ class SharedRedisQuotaTests(unittest.TestCase):
         # the cooldown recorded locally while Redis was unavailable.
         self.assertFalse(self.first.is_available("primary"))
         self.clock.advance(10)
+        self.assertTrue(self.first.is_available("primary"))
+
+    def test_newer_local_failures_win_over_stale_redis_state_after_recovery(self):
+        self.first.record_quota_error("primary", RuntimeError("initial 429"))
+        self.redis.fail = True
+        self.first.record_quota_error("primary", RuntimeError("outage 429"))
+        self.redis.fail = False
+
+        status = self.first.get_status("primary")
+        self.assertEqual(status.quota_failures, 2)
+        self.assertEqual(status.remaining_seconds(self.clock()), 20)
+
+    def test_redis_write_after_recovery_preserves_local_failure_history(self):
+        self.first.record_quota_error("primary", RuntimeError("initial 429"))
+        self.redis.fail = True
+        self.first.record_quota_error("primary", RuntimeError("outage 429"))
+        self.redis.fail = False
+
+        status = self.first.record_quota_error("primary", RuntimeError("recovered 429"))
+        self.assertEqual(status.quota_failures, 3)
+        self.assertEqual(status.remaining_seconds(self.clock()), 25)
+
+    def test_expired_local_state_keeps_failure_history_when_redis_key_is_missing(self):
+        self.redis.fail = True
+        self.first.record_quota_error("primary", RuntimeError("429"))
+        self.clock.advance(10)
+        self.redis.fail = False
+
+        status = self.first.get_status("primary")
+        self.assertEqual(status.quota_failures, 1)
         self.assertTrue(self.first.is_available("primary"))
 
 
