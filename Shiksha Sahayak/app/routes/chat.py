@@ -291,7 +291,7 @@ def ingest_documents():
         except OSError:
             pass
 
-        return jsonify({'status': 'ok', 'count': len(chunks), 'document': filename})
+        return jsonify({\n            'status': 'ok',\n            'count': len(chunks),\n            'document': filename,\n            'duplicate': vector_db.ingestion_skipped,\n        })
 
     except Exception as exc:
         current_app.logger.exception('Ingest failed')
