@@ -358,7 +358,9 @@ def _process_text_query(
     memory_service.add_to_conversation(session_id, 'user', user_text)
     memory_service.add_to_conversation(session_id, 'assistant', response_text)
 
-    voice_filename = tts_service.synthesize(response_text)
+    # Text chat should return immediately after the grounded answer. TTS was
+    # generating audio on every message, adding a second model call and latency.
+    # Audio replies remain available on the dedicated audio-input flow.
     result: Dict = {
         'text': response_text,
         'citations': [citation.model_dump() for citation in answer.citations],
@@ -372,6 +374,4 @@ def _process_text_query(
             'completion_tokens': getattr(llm_result, 'completion_tokens', 0),
         },
     }
-    if voice_filename:
-        result['voice'] = f'/audio/{voice_filename}'
     return result
