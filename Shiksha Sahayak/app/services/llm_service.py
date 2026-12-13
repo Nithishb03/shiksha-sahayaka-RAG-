@@ -77,6 +77,81 @@ class LLMService:
             getattr(usage, "candidates_token_count", 0) or 0,
         )
 
+
+    @staticmethod
+    def classify_generation_error(exc: Exception) -> str:
+        """Classify provider errors so fallback is used only when it can help."""
+        status = getattr(exc, "code", None) or getattr(exc, "status_code", None)
+        message = str(exc).lower()
+        error_name = type(exc).__name__.lower()
+        status_text = str(status).lower() if status is not None else ""
+
+        if status == 429 or status_text in {"429", "resource_exhausted", "too_many_requests"}:
+            return "quota"
+        if any(token in message for token in (
+            "resource_exhausted", "quota exceeded", "rate limit", "too many requests",
+            "http 429", "status 429",
+        )):
+            return "quota"
+
+        try:
+            numeric_status = int(status)
+        except (TypeError, ValueError):
+            numeric_status = None
+        if numeric_status in {500, 502, 503, 504}:
+            return "transient"
+        if any(token in error_name for token in ("timeout", "connection", "unavailable")):
+            return "transient"
+        if any(token in message for token in (
+            "deadline exceeded", "timed out", "timeout", "connection reset",
+            "connection refused", "service unavailable", "temporarily unavailable",
+            "internal server error", "bad gateway", "gateway timeout",
+        )):
+            return "transient"
+        if any(token in status_text for token in ("unavailable", "internal", "deadline")):
+            return "transient"
+        return "non_retryable"
+
+    def _generate_with_fallback(self, model: str, contents, config):
+        """Call the primary model, then configured fallbacks for retryable errors."""
+        fallback_models = tuple(
+            candidate for candidate in getattr(self.config, "LLM_FALLBACK_MODELS", ())
+            if candidate and candidate != model
+        )
+        models = (model,) + fallback_models
+        last_error = None
+
+        for index, candidate in enumerate(models):
+            try:
+                candidate_config = config
+                if candidate.startswith("gemini-4-") and hasattr(config, "model_dump"):
+                    # Gemini 4 models reject the legacy temperature parameter.
+                    config_values = config.model_dump(exclude_none=True)
+                    config_values.pop("temperature", None)
+                    candidate_config = types.GenerateContentConfig(**config_values)
+                response = self._client.models.generate_content(
+                    model=candidate, contents=contents, config=candidate_config
+                )
+                if index:
+                    logger.warning(
+                        "Generation recovered using fallback model %s after primary %s failed",
+                        candidate, model,
+                    )
+                return response
+            except Exception as exc:
+                last_error = exc
+                category = self.classify_generation_error(exc)
+                logger.warning(
+                    "Generation model %s failed (%s; category=%s)",
+                    candidate, type(exc).__name__, category,
+                )
+                if category == "non_retryable":
+                    raise
+                if index == len(models) - 1:
+                    raise
+
+        raise last_error
+
     @staticmethod
     def _history_contents(messages):
         contents = []
@@ -108,7 +183,7 @@ class LLMService:
             system_instruction = next(
                 (m["content"] for m in messages if m.get("role") == "system"), None
             )
-            response = self._client.models.generate_content(
+            response = self._generate_with_fallback(
                 model=self.config.LLM_MODEL,
                 contents=self._history_contents(messages),
                 config=types.GenerateContentConfig(
@@ -155,7 +230,7 @@ class LLMService:
             user_content = next(
                 (m["content"] for m in messages if m.get("role") == "user"), ""
             )
-            response = self._client.models.generate_content(
+            response = self._generate_with_fallback(
                 model=self.config.LLM_MODEL,
                 contents=user_content,
                 config=types.GenerateContentConfig(
@@ -198,7 +273,7 @@ class LLMService:
             return LLMResult(text="LLM not configured. Set GEMINI_API_KEY in .env.")
         try:
             image_bytes = base64.b64decode(image_base64, validate=True)
-            response = self._client.models.generate_content(
+            response = self._generate_with_fallback(
                 model=self.config.LLM_VISION_MODEL,
                 contents=[
                     types.Part.from_text(text=user_query),
