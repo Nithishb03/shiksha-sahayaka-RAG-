@@ -67,7 +67,7 @@ class RAGService:
             return self.refusal("document_store_unavailable"), None
         try:
             retrieved = self.vector_db.similarity_search(
-                query=user_query, k=6, min_score=AppConfig.RETRIEVAL_SCORE_THRESHOLD
+                query=user_query, k=4, min_score=AppConfig.RETRIEVAL_SCORE_THRESHOLD
             )
         except Exception as exc:
             logger.error("Document retrieval failed (%s)", type(exc).__name__)
