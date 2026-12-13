@@ -158,11 +158,21 @@ class WeaviateVectorStoreService:
                     "page_number": int(metadata["page_number"]),
                     "doc_version": str(metadata.get("doc_version", metadata["doc_id"])),
                 }
-                collection.data.insert(
-                    uuid=uuid.UUID(object_id),
-                    properties=properties,
-                    vector=vector,
-                )
+                try:
+                    collection.data.insert(
+                        uuid=uuid.UUID(object_id),
+                        properties=properties,
+                        vector=vector,
+                    )
+                except Exception as exc:
+                    # Surface the server response from Weaviate without logging
+                    # document contents, vectors, or credentials.
+                    logger.error(
+                        "Weaviate object insertion failed (%s): %s",
+                        type(exc).__name__,
+                        str(exc),
+                    )
+                    raise
 
         self.document_name = document_name
         logger.info("Stored %d deterministic chunks in Weaviate", len(prepared))
