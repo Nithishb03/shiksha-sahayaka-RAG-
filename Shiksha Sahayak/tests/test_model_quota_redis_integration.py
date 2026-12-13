@@ -75,6 +75,29 @@ class RedisQuotaIntegrationTests(unittest.TestCase):
         self.assertFalse(self.client.exists(key))
         self.assertTrue(self.manager.is_available("primary"))
 
+    def test_local_outage_failures_override_stale_redis_state_after_recovery(self):
+        self.manager.record_quota_error("primary", RuntimeError("initial 429"))
+        redis_client = self.manager._redis
+        self.manager._redis = None
+        self.manager.record_quota_error("primary", RuntimeError("outage 429"))
+        self.manager._redis = redis_client
+
+        status = self.manager.get_status("primary")
+        self.assertEqual(status.quota_failures, 2)
+        self.assertGreater(status.remaining_seconds(time.time()), 0)
+
+    def test_recovered_redis_write_continues_local_failure_counter(self):
+        self.manager.record_quota_error("primary", RuntimeError("initial 429"))
+        redis_client = self.manager._redis
+        self.manager._redis = None
+        self.manager.record_quota_error("primary", RuntimeError("outage 429"))
+        self.manager._redis = redis_client
+
+        status = self.manager.record_quota_error("primary", RuntimeError("recovered 429"))
+        stored = self.client.hgetall(f"{self.prefix}primary")
+        self.assertEqual(status.quota_failures, 3)
+        self.assertEqual(int(stored["quota_failures"]), 3)
+
 
 if __name__ == "__main__":
     unittest.main()
