@@ -15,9 +15,10 @@ from app.services.model_quota_manager import ModelQuotaManager
 from app.services.prompt_manager import PromptManager
 
 try:
-    from app.schemas.answer import RAGAnswer
+    from app.schemas.answer import RAGAnswer, RAGCitation
 except ImportError:  # RAG schemas are introduced in the later project phases.
     RAGAnswer = None
+    RAGCitation = None
 
 logger = logging.getLogger(__name__)
 
@@ -295,6 +296,50 @@ class LLMService:
         }
         return RAGAnswer.model_validate(normalized)
 
+    @staticmethod
+    def _build_extractive_rag_fallback(retrieved_chunks: List[Dict]):
+        """Return retrieved source text with trusted citations when Gemini is unavailable.
+
+        This is deliberately extractive: it does not invent a paraphrased answer.
+        It gives the user the exact retrieved passages and makes the provider
+        outage explicit, while preserving the same chunk-level citation contract.
+        """
+        if RAGAnswer is None or RAGCitation is None:
+            return None
+
+        excerpts = []
+        citations = []
+        remaining_chars = 6000
+        for chunk in retrieved_chunks:
+            text = str(chunk.get("page_content") or "").strip()
+            chunk_id = str(chunk.get("chunk_id") or "").strip()
+            if not text or not chunk_id or remaining_chars <= 0:
+                continue
+            excerpt = text[:remaining_chars]
+            excerpts.append(excerpt)
+            citations.append(RAGCitation(
+                chunk_id=chunk_id,
+                page=chunk.get("page"),
+                source=chunk.get("source"),
+            ))
+            remaining_chars -= len(excerpt)
+
+        if not excerpts:
+            return None
+
+        answer_text = (
+            "AI answer generation is temporarily unavailable. "
+            "Here are the relevant passages retrieved from your uploaded document:\n\n"
+            + "\n\n".join(excerpts)
+        )
+        answer = RAGAnswer(
+            answer=answer_text,
+            citations=citations,
+            grounded=True,
+            refusal_reason=None,
+        )
+        return LLMResult(text=answer_text, rag_answer=answer)
+
     def generate_rag(
         self,
         user_query: str,
@@ -378,9 +423,19 @@ class LLMService:
                 rag_answer=answer,
             )
         except Exception as exc:
+            category = self.classify_generation_error(exc)
+            if category == "transient":
+                extractive = self._build_extractive_rag_fallback(retrieved_chunks)
+                if extractive is not None:
+                    logger.warning(
+                        "Gemini temporarily unavailable [session: %s]; "
+                        "returning retrieved excerpts with verified citations",
+                        session_id,
+                    )
+                    return extractive
             logger.warning(
-                "Gemini RAG response rejected [session: %s] (%s): %s",
-                session_id, type(exc).__name__, str(exc)[:600],
+                "Gemini RAG response rejected [session: %s] (%s; category=%s): %s",
+                session_id, type(exc).__name__, category, str(exc)[:600],
             )
             return LLMResult(text=refusal_text, rag_answer=refusal)
 
