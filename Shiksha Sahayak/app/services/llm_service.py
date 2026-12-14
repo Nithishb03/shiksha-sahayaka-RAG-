@@ -329,8 +329,8 @@ class LLMService:
 
         answer_text = (
             "AI answer generation is temporarily unavailable. "
-            "Here are the relevant passages retrieved from your uploaded document:\\n\\n"
-            + "\\n\\n".join(excerpts)
+            "Here are the relevant passages retrieved from your uploaded document:\n\n"
+            + "\n\n".join(excerpts)
         )
         answer = RAGAnswer(
             answer=answer_text,
