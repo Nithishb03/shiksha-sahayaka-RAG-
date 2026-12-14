@@ -17,6 +17,11 @@ DOCUMENT_INTENT = re.compile(
 DOCUMENT_OVERVIEW_INTENT = re.compile(
     r"\b(?:about what|what is (?:this|the) (?:pdf|document|file|notes?)|"
     r"what(?:'s| is) (?:this|the) (?:pdf|document|file|notes?) about|"
+    # Tolerate missing/garbled short words in casual questions such as
+    # "what sithe pdf about" and "what this pdf about".
+    r"what\b.{0,48}\b(?:pdf|document|file|notes?)\b.{0,24}\b"
+    r"(?:about|cover|covers|contain|contains|discuss|discusses)|"
+    r"explain\b.{0,24}\b(?:about\b.{0,12})?(?:pdf|document|file|notes?)|"
     r"summar(?:y|ize|ise)|overview|main (?:topic|subject)|describe (?:this|the) "
     r"(?:pdf|document|file|notes?))\b",
     re.IGNORECASE,
