@@ -274,8 +274,12 @@ class LLMService:
                     system_instruction=system_instruction,
                     temperature=0,
                     max_output_tokens=self.config.LLM_MAX_TOKENS,
+                    # Gemini's schema-constrained output currently rejects parts
+                    # of the generated Pydantic JSON schema (notably strict
+                    # additionalProperties/field constraints) with HTTP 400.
+                    # Keep JSON mode, then enforce the complete contract locally
+                    # with RAGAnswer.model_validate_json below.
                     response_mime_type="application/json",
-                    response_schema=RAGAnswer,
                 ),
             )
             answer = RAGAnswer.model_validate_json(response.text or "")
@@ -304,8 +308,8 @@ class LLMService:
             )
         except Exception as exc:
             logger.warning(
-                "Gemini RAG response rejected [session: %s] (%s)",
-                session_id, type(exc).__name__,
+                "Gemini RAG response rejected [session: %s] (%s): %s",
+                session_id, type(exc).__name__, str(exc)[:600],
             )
             return LLMResult(text=refusal_text, rag_answer=refusal)
 
