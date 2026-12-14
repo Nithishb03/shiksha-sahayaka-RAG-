@@ -63,9 +63,12 @@ class AppConfig:
     VECTOR_STORE_MAX_BYTES: int = _INITIAL_ENV['VECTOR_STORE_MAX_BYTES']
     VECTOR_STORE_REDIS_TTL: int = _INITIAL_ENV['VECTOR_STORE_REDIS_TTL']
 
-    # File uploads
-    UPLOAD_FOLDER: str = os.getenv('UPLOAD_FOLDER', os.path.join(os.path.dirname(os.path.dirname(__file__)), 'uploads'))
-    AUDIO_FOLDER: str = os.getenv('AUDIO_FOLDER', os.path.join(os.path.dirname(os.path.dirname(__file__)), 'app', 'static', 'audio'))
+    # File uploads: Vercel's deployed code directory is read-only; use its writable /tmp area.
+    _VERCEL_TMP = os.path.join(os.getenv('TMPDIR', '/tmp'), 'shiksha-sahayaka')
+    _DEFAULT_UPLOAD_FOLDER = os.path.join(_VERCEL_TMP, 'uploads') if os.getenv('VERCEL') else os.path.join(os.path.dirname(os.path.dirname(__file__)), 'uploads')
+    _DEFAULT_AUDIO_FOLDER = os.path.join(_VERCEL_TMP, 'audio') if os.getenv('VERCEL') else os.path.join(os.path.dirname(os.path.dirname(__file__)), 'app', 'static', 'audio')
+    UPLOAD_FOLDER: str = os.getenv('UPLOAD_FOLDER', _DEFAULT_UPLOAD_FOLDER)
+    AUDIO_FOLDER: str = os.getenv('AUDIO_FOLDER', _DEFAULT_AUDIO_FOLDER)
     MAX_CONTENT_LENGTH: int = 16 * 1024 * 1024  # 16 MB
     ALLOWED_AUDIO_EXTENSIONS: set = {'webm', 'wav', 'mp3', 'ogg', 'm4a', 'mp4'}
 
