@@ -1,10 +1,25 @@
-"""Regression tests for document-grounding and citation contracts."""
+"""Regression tests for document-grounding and persistent vector storage."""
 
 import unittest
 from types import SimpleNamespace
+from unittest.mock import patch
 
+from app.config import AppConfig
 from app.schemas.answer import RAGAnswer, RAGCitation
 from app.services.rag_service import RAGService
+from app.services.vector_store_service import VectorStoreService
+
+
+class FakeRedis:
+    def __init__(self):
+        self.values = {}
+    def set(self, key, value):
+        self.values[key] = value
+        return True
+    def get(self, key):
+        return self.values.get(key)
+    def delete(self, key):
+        self.values.pop(key, None)
 
 
 class RetrievalGuardrailTests(unittest.TestCase):
@@ -31,10 +46,7 @@ class RetrievalGuardrailTests(unittest.TestCase):
         self.assertEqual(first[0]["source"], "biology.pdf")
 
     def test_no_matching_chunks_does_not_create_fallback_context(self):
-        db = SimpleNamespace(
-            document_name="biology.pdf",
-            similarity_search=lambda **kwargs: [],
-        )
+        db = SimpleNamespace(document_name="biology.pdf", similarity_search=lambda **kwargs: [])
         service = RAGService(vector_db=db)
         self.assertEqual(service.retrieve("unrelated query"), [])
         self.assertIsNone(service.get_answer("unrelated query"))
@@ -51,6 +63,36 @@ class CitationSchemaTests(unittest.TestCase):
                 answer="Supported answer", citations=[], grounded=True,
                 unexpected="not allowed",
             )
+
+
+class RedisVectorPersistenceTests(unittest.TestCase):
+    def test_index_round_trips_through_json_redis_storage(self):
+        redis_client = FakeRedis()
+        chunks = [
+            SimpleNamespace(page_content="photosynthesis converts sunlight into energy", metadata={"page": 1}),
+            SimpleNamespace(page_content="plant roots absorb water and minerals", metadata={"page": 2}),
+        ]
+        with patch.object(AppConfig, "VECTOR_STORE_BACKEND", "redis"), \
+             patch.object(AppConfig, "VECTOR_STORE_REDIS_KEY", "test:vector"), \
+             patch.object(AppConfig, "VECTOR_STORE_MAX_BYTES", 1024 * 1024):
+            writer = VectorStoreService(redis_client=redis_client)
+            original = writer.create_and_save_db(chunks, document_name="biology.pdf")
+            reader = VectorStoreService(redis_client=redis_client)
+            restored = reader.load_existing_db()
+
+        self.assertIsNotNone(restored)
+        self.assertEqual(restored.document_name, "biology.pdf")
+        self.assertEqual(len(restored.documents), 2)
+        self.assertTrue(restored.similarity_search("photosynthesis"))
+        self.assertEqual(restored.content_fingerprint, original.content_fingerprint)
+
+    def test_redis_backend_refuses_to_write_without_redis(self):
+        with patch.object(AppConfig, "VECTOR_STORE_BACKEND", "redis"):
+            service = VectorStoreService(redis_client=None)
+            with self.assertRaises(RuntimeError):
+                service.create_and_save_db([
+                    SimpleNamespace(page_content="test document content", metadata={})
+                ])
 
 
 if __name__ == "__main__":
