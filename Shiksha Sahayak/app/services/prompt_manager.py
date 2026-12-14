@@ -67,7 +67,13 @@ class PromptManager:
         user = (
             "DOCUMENT EXCERPTS:\n" + "\n\n---\n\n".join(context)
             + "\n\nSTUDENT QUESTION:\n" + user_query
-            + "\n\nReturn the required structured answer."
+            + "\n\nReturn ONLY one valid JSON object with exactly these keys: "
+            + '"answer" (string), "citations" (array of objects, each with '
+            + '"chunk_id" set to an exact CHUNK_ID string), "grounded" (boolean), '
+            + '"refusal_reason" (string or null). Do not add a "thought" key, '
+            + "markdown fences, commentary, or any other keys. "
+            + "Never return citation IDs as bare strings; each citation must be "
+            + '{"chunk_id":"exact-id-from-excerpts"}.'
         )
         return [{"role": "system", "content": system}, {"role": "user", "content": user}]
 
