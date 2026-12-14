@@ -1,6 +1,7 @@
 """Gemini-backed LLM service for chat, image analysis, and grounded RAG."""
 
 import base64
+import json
 import logging
 import re
 from dataclasses import dataclass
@@ -245,6 +246,47 @@ class LLMService:
                 text="I apologize, but I'm experiencing a temporary issue. Please try again in a moment."
             )
 
+    @staticmethod
+    def _parse_rag_answer(response_text: str):
+        """Normalize common Gemini JSON variants, then validate strictly.
+
+        Gemini may return citation IDs as strings and add an auxiliary
+        'thought' field even when JSON mode is requested. Only the known
+        answer contract is retained; citation IDs are still checked against
+        the actual retrieved chunks by generate_rag().
+        """
+        if RAGAnswer is None:
+            raise ValueError("RAG answer schema is unavailable")
+        payload = json.loads(response_text or "")
+        if not isinstance(payload, dict):
+            raise ValueError("Gemini RAG response must be a JSON object")
+
+        citations = payload.get("citations", [])
+        if not isinstance(citations, list):
+            raise ValueError("Gemini citations must be a list")
+        normalized_citations = []
+        for citation in citations:
+            if isinstance(citation, str):
+                normalized_citations.append({"chunk_id": citation})
+            elif isinstance(citation, dict):
+                # Keep only supported citation fields; trusted page/source
+                # values are rebuilt from retrieved chunks after ID checking.
+                normalized_citations.append({
+                    key: citation[key]
+                    for key in ("chunk_id", "page", "source")
+                    if key in citation
+                })
+            else:
+                raise ValueError("Gemini returned an invalid citation item")
+
+        normalized = {
+            "answer": payload.get("answer"),
+            "citations": normalized_citations,
+            "grounded": payload.get("grounded"),
+            "refusal_reason": payload.get("refusal_reason"),
+        }
+        return RAGAnswer.model_validate(normalized)
+
     def generate_rag(
         self,
         user_query: str,
@@ -282,7 +324,7 @@ class LLMService:
                     response_mime_type="application/json",
                 ),
             )
-            answer = RAGAnswer.model_validate_json(response.text or "")
+            answer = self._parse_rag_answer(response.text or "")
             allowed = {chunk["chunk_id"]: chunk for chunk in retrieved_chunks}
             citation_ids = [citation.chunk_id for citation in answer.citations]
             if (not answer.grounded or not citation_ids
