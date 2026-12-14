@@ -168,10 +168,9 @@ def chat():
                 # This multimodal path cannot validate document citations.
                 # Refuse document-specific image questions instead of answering
                 # them without grounding.
-                rag_service = getattr(current_app, 'rag_service', None)
                 if RAGService.is_document_query(text):
                     return jsonify({
-                        'text': getattr(rag_service, 'REFUSAL', RAG_REFUSAL),
+                        'text': RAG_REFUSAL,
                         'citations': [],
                     }), 422
 
@@ -275,8 +274,10 @@ def ingest_documents():
         from app.services.text_splitter_service import TextSplitterService
         from app.services.vector_store_service import VectorStoreService
 
+        session_id = _get_session_id()
         vector_service = VectorStoreService(
-            redis_client=getattr(current_app.memory_service, 'client', None)
+            redis_client=getattr(current_app.memory_service, 'client', None),
+            session_id=session_id,
         )
         source_fingerprint = vector_service.fingerprint_file(upload_path)
         vector_db = vector_service.load_existing_source(
@@ -294,18 +295,8 @@ def ingest_documents():
                 'error': 'No readable text was found in this PDF. Scanned PDFs require OCR before upload.'
             }), 400
 
-        rag_service = getattr(current_app, 'rag_service', None)
-        if rag_service is None:
-            from app.services.rag_service import RAGService
-            rag_service = RAGService(
-                vector_db=vector_db,
-                redis_client=getattr(current_app.memory_service, 'client', None),
-            )
-            current_app.rag_service = rag_service
-        else:
-            rag_service.update_vector_db(vector_db)
-
-        session_id = _get_session_id()
+        # The index is already persisted under this session's isolated key.
+        # Do not attach a mutable, process-global RAG service to the Flask app.
         current_app.memory_service.clear_conversation(session_id)
         return jsonify({
             'status': 'ok', 'count': len(vector_db.documents),
@@ -352,19 +343,20 @@ def _process_text_query(
 ) -> Dict:
     """Use grounded generation for explicit document questions; fail closed."""
     history = memory_service.get_conversation_history(session_id)
-    rag_service = getattr(current_app, 'rag_service', None)
     citations = []
     is_document_question = RAGService.is_document_query(user_text)
 
     if is_document_question:
-        if rag_service is None:
+        try:
+            rag_service = RAGService(
+                redis_client=getattr(memory_service, 'client', None),
+                session_id=session_id,
+            )
+            chunks = rag_service.retrieve(user_text)
+        except Exception:
+            current_app.logger.exception("Document retrieval failed [%s]", session_id)
+            rag_service = None
             chunks = []
-        else:
-            try:
-                chunks = rag_service.retrieve(user_text)
-            except Exception:
-                current_app.logger.exception("Document retrieval failed [%s]", session_id)
-                chunks = []
         if chunks:
             llm_result = llm_service.generate_rag(
                 user_query=user_text, retrieved_chunks=chunks,
@@ -377,10 +369,10 @@ def _process_text_query(
                     for citation in rag_answer.citations
                 ]
             else:
-                llm_result.text = getattr(rag_service, 'REFUSAL', RAG_REFUSAL)
+                llm_result.text = RAG_REFUSAL
         else:
             llm_result = type("RefusalResult", (), {
-                "text": getattr(rag_service, 'REFUSAL', RAG_REFUSAL),
+                "text": RAG_REFUSAL,
                 "prompt_tokens": 0, "cached_tokens": 0,
                 "cache_hit_rate": 0.0, "completion_tokens": 0,
             })()
