@@ -843,7 +843,7 @@ class GenerateRAGCitationValidationTests(unittest.TestCase):
                 self.assertTrue(result.rag_answer.grounded)
                 self.assertEqual(len(result.rag_answer.citations), 1)
                 self.assertEqual(result.rag_answer.citations[0].page, expected_page)
-                self.assertEqual(result.rag_answer.citations[0].source, pdf_path)
+                self.assertEqual(result.rag_answer.citations[0].source, "biology.pdf")
 
     def test_legacy_zero_based_page_in_persisted_index_does_not_break_citation(self):
         legacy_db = SimpleNamespace(
