@@ -18,7 +18,8 @@ from werkzeug.utils import secure_filename
 
 from app.config import AppConfig
 
-logger = logging.getLogger(__name__)\nRAG_REFUSAL = 'I could not verify an answer from the uploaded document.'
+logger = logging.getLogger(__name__)
+RAG_REFUSAL = 'I could not verify an answer from the uploaded document.'
 
 chat_bp = Blueprint('chat', __name__)
 
