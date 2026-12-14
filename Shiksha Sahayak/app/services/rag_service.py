@@ -9,19 +9,19 @@ from app.services.vector_store_service import VectorStoreService
 
 logger = logging.getLogger(__name__)
 DOCUMENT_INTENT = re.compile(
-    r"\\b(pdf|uploaded|upload|document|notes|resume|page|chapter|"
+    r"\b(pdf|uploaded|upload|document|notes|resume|page|chapter|"
     r"according to (?:the )?(?:file|document|notes)|in (?:the )?(?:file|document|pdf)|"
-    r"from (?:the )?(?:file|document|pdf|notes)|this document|these notes)\\b",
+    r"from (?:the )?(?:file|document|pdf|notes)|this document|these notes)\b",
     re.IGNORECASE,
 )
 DOCUMENT_OVERVIEW_INTENT = re.compile(
-    r"\\b(?:about what\\b|"
-    r"what(?:'s| is) (?:this|the) (?:pdf|document|file|notes?) about\\s*[?.!]*$|"
-    r"what\\b.{0,48}\\b(?:pdf|document|file|notes?)\\b.{0,24}\\b"
-    r"(?:about|cover|covers|contain|contains|discuss|discusses)\\s*[?.!]*$|"
-    r"explain\\b.{0,24}\\b(?:about\\b.{0,12})?(?:pdf|document|file|notes?)\\s*[?.!]*$|"
-    r"summar(?:y|ize|ise)\\b|overview\\b|main (?:topic|subject)\\b|describe (?:this|the) "
-    r"(?:pdf|document|file|notes?)\\b)",
+    r"\b(?:about what\b|"
+    r"what(?:'s| is) (?:this|the) (?:pdf|document|file|notes?) about\s*[?.!]*$|"
+    r"what\b.{0,48}\b(?:pdf|document|file|notes?)\b.{0,24}\b"
+    r"(?:about|cover|covers|contain|contains|discuss|discusses)\s*[?.!]*$|"
+    r"explain\b.{0,24}\b(?:about\b.{0,12})?(?:pdf|document|file|notes?)\s*[?.!]*$|"
+    r"summar(?:y|ize|ise)\b|overview\b|main (?:topic|subject)\b|describe (?:this|the) "
+    r"(?:pdf|document|file|notes?)\b)",
     re.IGNORECASE,
 )
 MAX_OVERVIEW_CHUNKS = 8
