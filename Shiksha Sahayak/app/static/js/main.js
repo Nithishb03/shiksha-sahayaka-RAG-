@@ -51,9 +51,10 @@ function appendCitations(citations) {
       const small = document.createElement("small");
       small.textContent = "Page " + page;
       item.appendChild(small);
-    } else if (chunk) {
+    }
+    if (chunk) {
       const small = document.createElement("small");
-      small.textContent = String(chunk);
+      small.textContent = "Chunk " + String(chunk);
       item.appendChild(small);
     }
     list.appendChild(item);
