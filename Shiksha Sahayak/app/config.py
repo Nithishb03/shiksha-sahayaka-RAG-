@@ -17,9 +17,9 @@ class AppConfig:
     """
 
     # Flask
-    SECRET_KEY: str = os.getenv('FLASK_SECRET_KEY') or secrets.token_urlsafe(32)
-    DEBUG: bool = os.getenv('FLASK_DEBUG', 'false').strip().lower() in {'1', 'true', 'yes', 'on'}
     ENVIRONMENT: str = os.getenv('FLASK_ENV', 'production' if os.getenv('VERCEL') else 'development').lower()
+    SECRET_KEY: Optional[str] = os.getenv('FLASK_SECRET_KEY') or (None if ENVIRONMENT == 'production' else secrets.token_urlsafe(32))
+    DEBUG: bool = os.getenv('FLASK_DEBUG', 'false').strip().lower() in {'1', 'true', 'yes', 'on'}
     MAX_PDF_SIZE: int = int(os.getenv('MAX_PDF_SIZE', str(16 * 1024 * 1024)))
     VECTOR_STORE_BACKEND: str = os.getenv('VECTOR_STORE_BACKEND', 'redis' if os.getenv('VERCEL') else 'local').lower()
     VECTOR_STORE_REDIS_KEY: str = os.getenv('VECTOR_STORE_REDIS_KEY', 'shiksha_sahayaka:vector_store:v1')
