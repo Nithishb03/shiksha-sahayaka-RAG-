@@ -8,9 +8,9 @@ from app.services.vector_store_service import VectorStoreService
 
 logger = logging.getLogger(__name__)
 DOCUMENT_INTENT = re.compile(
-    r"\\b(pdf|uploaded|upload|document|notes|resume|page|chapter|"
+    r"\b(pdf|uploaded|upload|document|notes|resume|page|chapter|"
     r"according to (?:the )?(?:file|document|notes)|in (?:the )?(?:file|document|pdf)|"
-    r"from (?:the )?(?:file|document|pdf|notes)|this document|these notes)\\b",
+    r"from (?:the )?(?:file|document|pdf|notes)|this document|these notes)\b",
     re.IGNORECASE,
 )
 
