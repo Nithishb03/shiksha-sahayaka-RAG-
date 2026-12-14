@@ -45,6 +45,13 @@ def create_app(config_object: Any = None) -> Flask:
     else:
         app.config.from_object(config_object)
 
+    # Production must never start with a missing or placeholder signing secret.
+    if app.config.get('ENVIRONMENT') == 'production':
+        secret = app.config.get('SECRET_KEY') or ''
+        if len(secret) < 32 or secret in {'dev-secret-key-change-in-production', 'change-this-to-a-random-string'}:
+            raise RuntimeError('FLASK_SECRET_KEY must be a strong random value of at least 32 characters in production.')
+        app.config['DEBUG'] = False
+
     # Ensure upload directory exists
     os.makedirs(app.config['UPLOAD_FOLDER'], exist_ok=True)
     os.makedirs(app.config['AUDIO_FOLDER'], exist_ok=True)
@@ -100,7 +107,7 @@ def initialize_services(app: Flask) -> None:
     # Initialize RAG service if available — optional and may be heavy (loads embeddings)
     if RAGService is not None:
         try:
-            app.rag_service = RAGService()
+            app.rag_service = RAGService(redis_client=app.memory_service.client)
         except Exception:
             # If RAG initialization fails, continue without RAG but log a warning
             app.logger.warning("RAGService failed to initialize — continuing without retrieval augmentation.")
