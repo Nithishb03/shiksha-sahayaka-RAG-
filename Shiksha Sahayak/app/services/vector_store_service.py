@@ -164,6 +164,27 @@ class LocalVectorDB:
         ]
         bm25_ranked = self._bm25_rank(query, candidate_limit)
 
+        # Reject accidental one-word matches for multi-term questions. RRF is
+        # a rank-fusion score, not a confidence score, so lexical coverage is
+        # checked independently before candidates reach the language model.
+        required_coverage = (
+            1.0 if len(query_terms) == 1
+            else 0.5 if len(query_terms) == 2
+            else 0.34
+        )
+        eligible_indexes = set()
+        for index, document in enumerate(self.documents):
+            document_terms = set(self._tokens(document.get("page_content", "")))
+            overlap = len(set(query_terms).intersection(document_terms))
+            if overlap and overlap / len(query_terms) >= required_coverage:
+                eligible_indexes.add(index)
+
+        tfidf_indexes = [index for index in tfidf_indexes if index in eligible_indexes]
+        bm25_ranked = [
+            (index, score) for index, score in bm25_ranked
+            if index in eligible_indexes
+        ]
+
         # RRF avoids adding raw cosine and BM25 scores, which use different scales.
         rrf_scores = {}
         for ranked_indexes in (
@@ -184,6 +205,11 @@ class LocalVectorDB:
                         **doc.get("metadata", {}),
                         "score": float(fused_score),
                         "retrieval_method": "tfidf_bm25_rrf",
+                        "query_term_coverage": (
+                            len(set(query_terms).intersection(
+                                set(self._tokens(doc.get("page_content", "")))
+                            )) / len(query_terms)
+                        ),
                     },
                 )
             )
