@@ -1,38 +1,15 @@
 const $ = (selector) => document.querySelector(selector);
-
-let mediaRecorder = null;
-let recordedChunks = [];
 let pendingImage = null;
-
-function getRecordingMimeType() {
-  if (!window.MediaRecorder) {
-    return "";
-  }
-
-  const preferredTypes = [
-    "audio/webm;codecs=opus",
-    "audio/webm",
-    "audio/mp4",
-    "audio/ogg;codecs=opus",
-    "audio/ogg",
-  ];
-  return preferredTypes.find((type) => MediaRecorder.isTypeSupported(type)) || "";
-}
 
 function appendMessage(text, type = "bot", variant = "") {
   const conversation = $("#conversation");
   const welcome = $("#welcome");
-  if (welcome) {
-    welcome.hidden = true;
-  }
-
+  if (welcome) welcome.hidden = true;
   const row = document.createElement("div");
   row.className = `message-row ${type}`;
-
   const bubble = document.createElement("div");
   bubble.className = `message ${type}${variant ? ` ${variant}` : ""}`;
   bubble.textContent = text;
-
   row.appendChild(bubble);
   conversation.appendChild(row);
   conversation.scrollTop = conversation.scrollHeight;
@@ -40,324 +17,219 @@ function appendMessage(text, type = "bot", variant = "") {
 }
 
 function appendAudio(src) {
-  if (!src) {
-    return;
-  }
-
+  if (!src) return;
   const row = appendMessage("", "bot", "status");
-  const bubble = row.querySelector(".message");
-  bubble.textContent = "";
   const audio = document.createElement("audio");
   audio.controls = true;
   audio.src = src;
-  bubble.appendChild(audio);
+  row.querySelector(".message").appendChild(audio);
+}
+
+function appendCitations(citations) {
+  if (!Array.isArray(citations) || citations.length === 0) return;
+  const conversation = $("#conversation");
+  const panel = document.createElement("section");
+  panel.className = "citations";
+  const heading = document.createElement("div");
+  heading.className = "citations-heading";
+  const icon = document.createElement("i");
+  icon.className = "fa-solid fa-book-bookmark";
+  heading.append(icon, document.createTextNode(" SOURCES FROM YOUR MATERIAL"));
+  panel.appendChild(heading);
+  const list = document.createElement("div");
+  list.className = "citation-list";
+  citations.forEach((citation, index) => {
+    const item = document.createElement("div");
+    item.className = "citation-item";
+    const source = citation.source || citation.document || citation.filename || citation.source_name || "Source " + (index + 1);
+    const page = citation.page ?? citation.page_number;
+    const chunk = citation.chunk_id || citation.id;
+    const strong = document.createElement("strong");
+    strong.textContent = String(source);
+    item.appendChild(strong);
+    if (page !== undefined && page !== null) {
+      const small = document.createElement("small");
+      small.textContent = "Page " + page;
+      item.appendChild(small);
+    } else if (chunk) {
+      const small = document.createElement("small");
+      small.textContent = String(chunk);
+      item.appendChild(small);
+    }
+    list.appendChild(item);
+  });
+  panel.appendChild(list);
+  conversation.appendChild(panel);
+  conversation.scrollTop = conversation.scrollHeight;
 }
 
 function showTyping() {
   const row = appendMessage("", "bot");
   row.id = "typingLoader";
-  row.querySelector(".message").appendChild(Object.assign(document.createElement("div"), {
-    className: "loader",
-  }));
+  const loader = document.createElement("div");
+  loader.className = "loader";
+  row.querySelector(".message").appendChild(loader);
 }
-
-function removeTyping() {
-  const loader = $("#typingLoader");
-  if (loader) {
-    loader.remove();
-  }
-}
-
+function removeTyping() { $("#typingLoader")?.remove(); }
 function setBusy(isBusy) {
-  const send = $("#sendBtn");
-  const attach = $("#attachBtn");
-  const mic = $("#micBtn");
-  if (send) send.disabled = isBusy;
-  if (attach) attach.disabled = isBusy;
-  // Only adjust mic if the element exists (UI may not include it)
-  if (mic) mic.disabled = isBusy && !mic.classList.contains("recording");
+  $("#sendBtn").disabled = isBusy;
+  $("#attachBtn").disabled = isBusy;
 }
-
 function setFileStatus(text, isError = false) {
   const status = $("#fileStatus");
   status.textContent = text;
   status.hidden = false;
   status.classList.toggle("error", isError);
 }
-
 function autosize(textarea) {
   textarea.style.height = "auto";
   textarea.style.height = `${Math.min(textarea.scrollHeight, 150)}px`;
 }
-
 function showResponse(data) {
   appendMessage(data.text || "No response returned.", "bot");
-  if (data.voice) {
-    appendAudio(data.voice);
-  }
+  appendCitations(data.citations);
+  if (data.voice) appendAudio(data.voice);
 }
-
-async function sendMessage(text) {
-  appendMessage(text, "user");
+async function requestChat(url, options, fallback) {
   showTyping();
   setBusy(true);
-
   try {
-    const response = await fetch("/chat", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ text }),
-    });
+    const response = await fetch(url, options);
     const data = await response.json().catch(() => ({}));
     removeTyping();
-
     if (!response.ok || data.error) {
-      appendMessage(data.error || "The server could not answer that request.", "bot", "error");
-      return;
+      appendMessage(data.error || fallback, "bot", "error");
+      return null;
     }
-
-    showResponse(data);
+    return data;
   } catch (error) {
     removeTyping();
-    appendMessage("Unable to reach the server. Please check that Flask is running.", "bot", "error");
+    appendMessage("Unable to reach the server. Please check your connection and try again.", "bot", "error");
     console.error(error);
+    return null;
   } finally {
     setBusy(false);
   }
 }
-
+async function sendMessage(text) {
+  appendMessage(text, "user");
+  const data = await requestChat("/chat", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ text })
+  }, "The server could not answer that request.");
+  if (data) showResponse(data);
+}
 async function uploadPdf(file) {
   setBusy(true);
-  setFileStatus(`Uploading ${file.name}...`);
-  const uploadStatusRow = appendMessage("Uploading and indexing your PDF notes. This can take a moment.", "bot", "status");
+  setFileStatus(`Uploading and indexing ${file.name}...`);
+  const statusRow = appendMessage("Your PDF is being uploaded and indexed. This may take a moment.", "bot", "status");
   showTyping();
-
   try {
     const formData = new FormData();
     formData.append("file", file);
     const response = await fetch("/ingest", { method: "POST", body: formData });
     const data = await response.json().catch(() => ({}));
     removeTyping();
-
     if (!response.ok || data.error) {
-      const message = data.error || "PDF ingest failed.";
+      const message = data.error || "PDF indexing failed. Please try again.";
       setFileStatus(message, true);
-      const statusBubble = uploadStatusRow.querySelector(".message");
-      if (statusBubble) {
-        statusBubble.textContent = message;
-        statusBubble.classList.add("error");
-      }
+      const bubble = statusRow.querySelector(".message");
+      bubble.textContent = message;
+      bubble.classList.add("error");
       return;
     }
-
-    const count = data.count || 0;
-    const documentName = data.document || file.name;
-    const statusBubble = uploadStatusRow.querySelector(".message");
-    if (statusBubble) {
-      statusBubble.textContent = count > 0
-        ? `Indexed ${count} text chunks from ${documentName}. You can now ask questions.`
-        : `No readable text was found in ${documentName}. Please try a text-based PDF.`;
-      if (count <= 0) statusBubble.classList.add("error");
-    }
-    // Hide the persistent file status after upload (user requested it removed)
-    const fileStatusEl = $("#fileStatus");
-    if (fileStatusEl) {
-      fileStatusEl.hidden = true;
-    }
-
-    // Remove any existing Back button, then add a Back button that returns to the welcome/home view
-    const existingBack = $("#backBtn");
-    if (existingBack) {
-      existingBack.remove();
-    }
-
-    const backBtn = document.createElement("button");
-    backBtn.id = "backBtn";
-    backBtn.className = "tool-button";
-    backBtn.type = "button";
-    backBtn.textContent = "Back";
-    backBtn.title = "Back to home";
-    backBtn.addEventListener("click", async () => {
-      await fetch("/chat/clear", { method: "POST" }).catch(() => {});
-      pendingImage = null;
-      $("#conversation").innerHTML = '<section id="welcome" class="welcome"><h2>Ask from your notes</h2><p>Upload a PDF or image. I will use your study material when it is available.</p></section>';
-      if (fileStatusEl) fileStatusEl.hidden = true;
-      backBtn.remove();
-    });
-
-    // Place the Back button in the header actions for easy access
-    const headerActions = document.querySelector('.header-actions');
-    if (headerActions) {
-      headerActions.appendChild(backBtn);
+    const count = Number(data.count || 0);
+    const name = data.document || file.name;
+    const bubble = statusRow.querySelector(".message");
+    if (count > 0) {
+      bubble.textContent = `Your document is ready. Indexed ${count} text chunks from ${name}. You can now ask questions based on it.`;
+      $("#documentEmpty").hidden = true;
+      $("#documentCard").hidden = false;
+      $("#documentName").textContent = name;
+      $("#documentDetails").textContent = `${count} text chunks · Ready to study`;
+      setFileStatus(`${name} is ready to use.`);
+    } else {
+      bubble.textContent = `No readable text was found in ${name}. Try a text-based PDF.`;
+      bubble.classList.add("error");
+      setFileStatus("No readable text found in the PDF.", true);
     }
   } catch (error) {
     removeTyping();
-    setFileStatus("PDF ingest failed. Please try again.", true);
-    const statusBubble = uploadStatusRow.querySelector(".message");
-    if (statusBubble) {
-      statusBubble.textContent = "PDF ingest failed. Please check the server logs and try again.";
-      statusBubble.classList.add("error");
-    }
+    setFileStatus("PDF upload failed. Please try again.", true);
+    statusRow.querySelector(".message").textContent = "PDF upload failed. Please check your connection and try again.";
+    statusRow.querySelector(".message").classList.add("error");
     console.error(error);
   } finally {
     setBusy(false);
     $("#fileInput").value = "";
   }
 }
-
-async function sendImageMessage(file, question) {
-  appendMessage(`[Image] ${question}`, "user");
-  showTyping();
-  setBusy(true);
-
-  try {
-    const formData = new FormData();
-    formData.append("image", file);
-    formData.append("text", question);
-    const response = await fetch("/chat", { method: "POST", body: formData });
-    const data = await response.json().catch(() => ({}));
-    removeTyping();
-
-    if (!response.ok || data.error) {
-      appendMessage(data.error || "Image analysis failed.", "bot", "error");
-      return;
-    }
-
-    showResponse(data);
-  } catch (error) {
-    removeTyping();
-    appendMessage("Image upload failed. Please check the server.", "bot", "error");
-    console.error(error);
-  } finally {
-    setBusy(false);
-  }
-}
-
 function stageImage(file) {
   pendingImage = file;
-  setFileStatus(`${file.name} is ready. Enter a question, then send it.`);
-  $("#fileInput").value = "";
+  $("#attachmentName").textContent = file.name;
+  $("#attachmentPreview").hidden = false;
+  setFileStatus("Image attached. Add a question and send it.");
   $("#messageInput").focus();
 }
-
+async function sendImageMessage(file, question) {
+  appendMessage(`Image: ${file.name}\n${question}`, "user");
+  const formData = new FormData();
+  formData.append("image", file);
+  formData.append("text", question);
+  const data = await requestChat("/chat", { method: "POST", body: formData }, "Image analysis failed.");
+  if (data) showResponse(data);
+}
 function handleFile(file) {
-  if (!file) {
-    return;
-  }
-
+  if (!file) return;
   if (file.type === "application/pdf" || file.name.toLowerCase().endsWith(".pdf")) {
     uploadPdf(file);
-    return;
-  }
-
-  if (file.type.startsWith("image/")) {
+  } else if (file.type.startsWith("image/")) {
     stageImage(file);
-    return;
+  } else {
+    setFileStatus("Please upload a PDF or image file.", true);
   }
-
-  setFileStatus("Please upload a PDF or image file.", true);
+  $("#fileInput").value = "";
 }
-
-async function sendAudio(blob) {
-  appendMessage("[Voice question]", "user");
-  showTyping();
-  setBusy(true);
-
+function resetWelcome() {
+  const conversation = $("#conversation");
+  conversation.replaceChildren();
+  const welcome = document.createElement("section");
+  welcome.id = "welcome";
+  welcome.className = "welcome";
+  const title = document.createElement("div");
+  title.className = "welcome-title";
+  const mark = document.createElement("span");
+  mark.className = "sparkle";
+  const icon = document.createElement("i");
+  icon.className = "fa-solid fa-wand-magic-sparkles";
+  mark.appendChild(icon);
+  const copy = document.createElement("div");
+  const heading = document.createElement("strong");
+  heading.textContent = "Where should we begin?";
+  const sub = document.createElement("small");
+  sub.textContent = "Choose a starting point or type your own question.";
+  copy.append(heading, sub);
+  title.append(mark, copy);
+  welcome.appendChild(title);
+  conversation.appendChild(welcome);
+}
+async function clearConversation() {
   try {
-    const formData = new FormData();
-    formData.append("audio", blob, "voice.webm");
-    const response = await fetch("/chat", { method: "POST", body: formData });
-    const data = await response.json().catch(() => ({}));
-    removeTyping();
-
-    if (!response.ok || data.error) {
-      appendMessage(data.error || "Voice processing failed.", "bot", "error");
-      return;
-    }
-
-    if (data.transcription) {
-      appendMessage(`Transcription: ${data.transcription}`, "bot", "status");
-    }
-    showResponse(data);
+    const response = await fetch("/chat/clear", { method: "POST" });
+    if (!response.ok) throw new Error("Could not clear conversation");
   } catch (error) {
-    removeTyping();
-    appendMessage("Voice upload failed. Please check microphone permission and server status.", "bot", "error");
-    console.error(error);
-  } finally {
-    setBusy(false);
+    appendMessage("Could not clear the conversation on the server. Please try again.", "bot", "error");
+    return;
   }
+  pendingImage = null;
+  $("#attachmentPreview").hidden = true;
+  $("#fileStatus").hidden = true;
+  resetWelcome();
 }
-
-async function toggleRecording() {
-  const micBtn = $("#micBtn");
-  // If the UI does not include a mic button, abort gracefully.
-  if (!micBtn) {
-    appendMessage("Microphone UI is disabled.", "bot", "error");
-    return;
-  }
-
-  if (mediaRecorder && mediaRecorder.state === "recording") {
-    mediaRecorder.stop();
-    micBtn.classList.remove("recording");
-    micBtn.innerHTML = '<i class="fa-solid fa-microphone"></i>';
-    setFileStatus("Processing voice question...");
-    return;
-  }
-
-  if (!window.isSecureContext) {
-    appendMessage("Microphone recording needs a secure browser context. Open the app as http://127.0.0.1:5000 on this computer, or use HTTPS if you open it from another device.", "bot", "error");
-    return;
-  }
-
-  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-    appendMessage("This browser does not expose microphone recording here. Try Chrome or Edge, and open the app from http://127.0.0.1:5000 instead of a LAN IP.", "bot", "error");
-    return;
-  }
-
-  if (!window.MediaRecorder) {
-    appendMessage("This browser can access the microphone but cannot record audio with MediaRecorder. Please use Chrome or Edge.", "bot", "error");
-    return;
-  }
-
-  try {
-    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-    const mimeType = getRecordingMimeType();
-    if (!mimeType) {
-      stream.getTracks().forEach((track) => track.stop());
-      appendMessage("This browser does not support a recording format the server can receive. Please use Chrome or Edge.", "bot", "error");
-      return;
-    }
-
-    recordedChunks = [];
-    mediaRecorder = new MediaRecorder(stream, { mimeType });
-
-    mediaRecorder.addEventListener("dataavailable", (event) => {
-      if (event.data.size > 0) {
-        recordedChunks.push(event.data);
-      }
-    });
-
-    mediaRecorder.addEventListener("stop", () => {
-      stream.getTracks().forEach((track) => track.stop());
-      const blob = new Blob(recordedChunks, { type: mimeType });
-      sendAudio(blob);
-    });
-
-    mediaRecorder.start();
-    micBtn.classList.add("recording");
-    micBtn.innerHTML = '<i class="fa-solid fa-stop"></i>';
-    setFileStatus("Recording... tap the stop button when finished.");
-  } catch (error) {
-    appendMessage("Microphone permission was denied or unavailable.", "bot", "error");
-    console.error(error);
-  }
-}
-
 document.addEventListener("DOMContentLoaded", () => {
   const form = $("#chatForm");
   const input = $("#messageInput");
   const fileInput = $("#fileInput");
-
   input.addEventListener("input", () => autosize(input));
   input.addEventListener("keydown", (event) => {
     if (event.key === "Enter" && !event.shiftKey) {
@@ -365,41 +237,41 @@ document.addEventListener("DOMContentLoaded", () => {
       form.requestSubmit();
     }
   });
-
   form.addEventListener("submit", (event) => {
     event.preventDefault();
     const text = input.value.trim();
-    if (!text) {
-      return;
-    }
+    if (!text) return;
     input.value = "";
     autosize(input);
     if (pendingImage) {
       const image = pendingImage;
       pendingImage = null;
-      setFileStatus(`Analyzing ${image.name}...`);
+      $("#attachmentPreview").hidden = true;
       sendImageMessage(image, text);
-      return;
+    } else {
+      sendMessage(text);
     }
-
-    sendMessage(text);
   });
-
-  const attachBtnEl = $("#attachBtn");
-  if (attachBtnEl) attachBtnEl.addEventListener("click", () => fileInput.click());
+  $("#attachBtn").addEventListener("click", () => { fileInput.accept = "application/pdf,image/*"; fileInput.click(); });
   fileInput.addEventListener("change", () => handleFile(fileInput.files[0]));
-  const micBtnEl = $("#micBtn");
-  if (micBtnEl) micBtnEl.addEventListener("click", toggleRecording);
-
-  document.querySelectorAll("[data-action]").forEach((button) => {
-    // All quick-action buttons now open the file picker (voice action removed from UI)
-    button.addEventListener("click", () => fileInput.click());
-  });
-
-  $("#clearBtn").addEventListener("click", async () => {
-    await fetch("/chat/clear", { method: "POST" }).catch(() => {});
+  $("#removeAttachment").addEventListener("click", () => {
     pendingImage = null;
-    $("#conversation").innerHTML = '<section id="welcome" class="welcome"><h2>Ask from your notes</h2><p>Upload a PDF or image. I will use your study material when it is available.</p></section>';
+    $("#attachmentPreview").hidden = true;
     $("#fileStatus").hidden = true;
   });
+  document.querySelectorAll('[data-action="upload"]').forEach((button) => button.addEventListener("click", () => {
+    fileInput.accept = "application/pdf";
+    fileInput.click();
+  }));
+  document.querySelectorAll('[data-action="image"]').forEach((button) => button.addEventListener("click", () => {
+    fileInput.accept = "image/*";
+    fileInput.click();
+  }));
+  document.querySelectorAll("[data-prompt]").forEach((button) => button.addEventListener("click", () => {
+    input.value = button.dataset.prompt || "";
+    autosize(input);
+    form.requestSubmit();
+  }));
+  $("#clearBtn").addEventListener("click", clearConversation);
+  $("#mobileNewChat").addEventListener("click", clearConversation);
 });
