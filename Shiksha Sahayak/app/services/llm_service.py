@@ -279,11 +279,21 @@ class LLMService:
                 ),
             )
             answer = RAGAnswer.model_validate_json(response.text or "")
-            allowed_ids = {chunk["chunk_id"] for chunk in retrieved_chunks}
+            allowed = {chunk["chunk_id"]: chunk for chunk in retrieved_chunks}
             citation_ids = [citation.chunk_id for citation in answer.citations]
             if (not answer.grounded or not citation_ids
-                    or any(item not in allowed_ids for item in citation_ids)):
+                    or any(item not in allowed for item in citation_ids)):
                 return LLMResult(text=refusal_text, rag_answer=refusal)
+            # Rebuild citation metadata from retrieved chunks; never trust model-
+            # generated page numbers or source names.
+            answer.citations = [
+                type(answer.citations[0])(
+                    chunk_id=chunk_id,
+                    page=allowed[chunk_id].get("page"),
+                    source=allowed[chunk_id].get("source"),
+                )
+                for chunk_id in dict.fromkeys(citation_ids)
+            ]
             prompt, cached, completion = self._usage(response)
             return LLMResult(
                 text=strip_markdown(answer.answer),
