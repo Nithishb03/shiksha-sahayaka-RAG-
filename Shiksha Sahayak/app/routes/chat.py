@@ -7,6 +7,7 @@ Redis-backed memory, and LLM processing.
 import base64
 import logging
 import os
+import tempfile
 from datetime import datetime
 from typing import Dict, Optional, Tuple
 
@@ -17,7 +18,7 @@ from werkzeug.utils import secure_filename
 
 from app.config import AppConfig
 
-logger = logging.getLogger(__name__)
+logger = logging.getLogger(__name__)\nRAG_REFUSAL = 'I could not verify an answer from the uploaded document.'
 
 chat_bp = Blueprint('chat', __name__)
 
@@ -239,81 +240,89 @@ def clear_conversation():
 
 @chat_bp.route('/ingest', methods=['POST'])
 def ingest_documents():
-    """Accept a PDF upload, load pages, and save vectors to ChromaDB.
-
-    Expects multipart form with 'file' field containing a PDF.
-    """
+    """Validate and ingest a bounded PDF using a collision-safe temporary file."""
     if 'file' not in request.files:
         return jsonify({'error': 'No file provided.'}), 400
-
     uploaded = request.files['file']
-    if not uploaded.filename:
+    original_name = secure_filename(uploaded.filename or '')
+    if not original_name:
         return jsonify({'error': 'Empty filename.'}), 400
+    if not original_name.lower().endswith('.pdf'):
+        return jsonify({'error': 'Only PDF files are accepted.'}), 400
 
+    upload_path = None
     try:
-        filename = secure_filename(uploaded.filename)
-        upload_path = os.path.join(current_app.config['UPLOAD_FOLDER'], filename)
-        uploaded.save(upload_path)
+        upload_dir = current_app.config['UPLOAD_FOLDER']
+        os.makedirs(upload_dir, exist_ok=True)
+        max_size = int(current_app.config.get('MAX_PDF_SIZE', 16 * 1024 * 1024))
+        prefix = uploaded.stream.read(5)
+        uploaded.stream.seek(0)
+        if prefix != b'%PDF-':
+            return jsonify({'error': 'The uploaded file is not a valid PDF.'}), 400
+
+        total = 0
+        with tempfile.NamedTemporaryFile(
+            mode='wb', suffix='.pdf', prefix='ingest-', dir=upload_dir, delete=False
+        ) as temporary:
+            upload_path = temporary.name
+            while True:
+                block = uploaded.stream.read(1024 * 1024)
+                if not block:
+                    break
+                total += len(block)
+                if total > max_size:
+                    return jsonify({'error': 'PDF exceeds the maximum allowed size.'}), 413
+                temporary.write(block)
 
         from app.services.document_loader import DocumentLoaderService
         from app.services.text_splitter_service import TextSplitterService
         from app.services.vector_store_service import VectorStoreService
 
-        vector_service = VectorStoreService()
+        vector_service = VectorStoreService(
+            redis_client=getattr(current_app.memory_service, 'client', None)
+        )
         source_fingerprint = vector_service.fingerprint_file(upload_path)
-
-        # Check the persisted source hash before PDF parsing or text chunking.
-        # This skips both expensive steps for an exact repeat upload.
         vector_db = vector_service.load_existing_source(
-            source_fingerprint,
-            document_name=filename,
+            source_fingerprint, document_name=original_name
         )
         if vector_db is None:
             docs = DocumentLoaderService.load_single_pdf(upload_path)
             chunks = TextSplitterService.chunk_documents(docs)
             vector_db = vector_service.create_and_save_db(
-                chunks,
-                document_name=filename,
+                chunks, document_name=original_name,
                 source_fingerprint=source_fingerprint,
             )
-
         if vector_db is None:
             return jsonify({
-                'error': (
-                    'No readable text was found in this PDF. If it is a scanned '
-                    'resume/image PDF, convert it with OCR or upload a text-based PDF.'
-                )
+                'error': 'No readable text was found in this PDF. Scanned PDFs require OCR before upload.'
             }), 400
 
         rag_service = getattr(current_app, 'rag_service', None)
-        if rag_service:
-            rag_service.update_vector_db(vector_db)
+        if rag_service is None:
+            from app.services.rag_service import RAGService
+            rag_service = RAGService(
+                vector_db=vector_db,
+                redis_client=getattr(current_app.memory_service, 'client', None),
+            )
+            current_app.rag_service = rag_service
         else:
-            try:
-                from app.services.rag_service import RAGService
-                current_app.rag_service = RAGService(vector_db=vector_db)
-            except Exception:
-                current_app.logger.exception('RAG refresh failed after ingest')
+            rag_service.update_vector_db(vector_db)
 
         session_id = _get_session_id()
         current_app.memory_service.clear_conversation(session_id)
-
-        # Optionally remove the uploaded file to save space
-        try:
-            os.remove(upload_path)
-        except OSError:
-            pass
-
         return jsonify({
-            'status': 'ok',
-            'count': len(vector_db.documents),
-            'document': filename,
-            'duplicate': vector_db.ingestion_skipped,
+            'status': 'ok', 'count': len(vector_db.documents),
+            'document': original_name, 'duplicate': vector_db.ingestion_skipped,
         })
-
-    except Exception as exc:
-        current_app.logger.exception('Ingest failed')
-        return jsonify({'error': str(exc)}), 500
+    except Exception:
+        current_app.logger.exception('PDF ingestion failed')
+        return jsonify({'error': 'PDF ingestion failed. Check the file and persistent storage configuration.'}), 500
+    finally:
+        if upload_path and os.path.exists(upload_path):
+            try:
+                os.remove(upload_path)
+            except OSError:
+                current_app.logger.warning('Could not remove temporary upload file.')
 
 
 @chat_bp.route('/health', methods=['GET'])
@@ -344,53 +353,39 @@ def _process_text_query(
     memory_service,
     tts_service,
 ) -> Dict:
-    """Process a text query through the LLM pipeline.
-
-    Steps:
-        1. Retrieve conversation history from Redis.
-        2. Generate response using LangChain + LLM.
-        3. Save user and assistant messages to Redis.
-        4. Generate audio response via TTS.
-
-    Args:
-        session_id: Current user session.
-        user_text: The user's input text.
-        llm_service: LLM service instance.
-        memory_service: Memory service instance.
-        tts_service: TTS service instance.
-
-    Returns:
-        Dict with 'text' (response) and optionally 'voice' (audio file URL).
-    """
-    # 1. Get conversation history
+    """Use grounded generation for explicit document questions; fail closed."""
     history = memory_service.get_conversation_history(session_id)
-
-    # 2. Generate LLM response
-    # If a RAGService is attached to the app, use it to augment the prompt
     rag_service = getattr(current_app, 'rag_service', None)
-    if rag_service:
+    citations = []
+    is_document_question = bool(
+        rag_service and rag_service.is_document_query(user_text)
+    )
+
+    if is_document_question:
         try:
-            augmented_prompt = rag_service.get_answer(user_text)
-            if augmented_prompt:
-                # Pass the augmented prompt as the user query to the LLM
-                llm_result = llm_service.generate(
-                    user_query=augmented_prompt,
-                    conversation_history=history,
-                    session_id=session_id,
-                )
-            else:
-                llm_result = llm_service.generate(
-                    user_query=user_text,
-                    conversation_history=history,
-                    session_id=session_id,
-                )
+            chunks = rag_service.retrieve(user_text)
         except Exception:
-            # Fallback to direct generation if RAG fails
-            llm_result = llm_service.generate(
-                user_query=user_text,
-                conversation_history=history,
+            current_app.logger.exception("Document retrieval failed [%s]", session_id)
+            chunks = []
+        if chunks:
+            llm_result = llm_service.generate_rag(
+                user_query=user_text, retrieved_chunks=chunks,
                 session_id=session_id,
             )
+            rag_answer = getattr(llm_result, 'rag_answer', None)
+            if rag_answer and getattr(rag_answer, 'grounded', False):
+                citations = [
+                    citation.model_dump() if hasattr(citation, 'model_dump') else dict(citation)
+                    for citation in rag_answer.citations
+                ]
+            else:
+                llm_result.text = getattr(rag_service, 'REFUSAL', RAG_REFUSAL)
+        else:
+            llm_result = type("RefusalResult", (), {
+                "text": getattr(rag_service, 'REFUSAL', RAG_REFUSAL),
+                "prompt_tokens": 0, "cached_tokens": 0,
+                "cache_hit_rate": 0.0, "completion_tokens": 0,
+            })()
     else:
         llm_result = llm_service.generate(
             user_query=user_text,
@@ -398,23 +393,18 @@ def _process_text_query(
             session_id=session_id,
         )
 
-    # 3. Save to memory
     memory_service.add_to_conversation(session_id, 'user', user_text)
     memory_service.add_to_conversation(session_id, 'assistant', llm_result.text)
-
-    # 4. Generate audio
     voice_filename = tts_service.synthesize(llm_result.text)
     result: Dict = {'text': llm_result.text}
-
-    # Add cache metrics for monitoring
+    if citations:
+        result['citations'] = citations
     result['cache'] = {
         'prompt_tokens': llm_result.prompt_tokens,
         'cached_tokens': llm_result.cached_tokens,
         'hit_rate': round(llm_result.cache_hit_rate, 1),
         'completion_tokens': llm_result.completion_tokens,
     }
-
     if voice_filename:
         result['voice'] = f'/static/audio/{voice_filename}'
-
     return result
