@@ -60,6 +60,33 @@ class RetrievalGuardrailTests(unittest.TestCase):
         self.assertTrue(RAGService.is_document_query("What does page 4 say?"))
         self.assertFalse(RAGService.is_document_query("Explain photosynthesis"))
 
+    def test_document_overview_intent_is_detected(self):
+        self.assertTrue(RAGService.is_document_overview_query("this pdf is about what?"))
+        self.assertTrue(RAGService.is_document_overview_query("What is this document about?"))
+        self.assertTrue(RAGService.is_document_overview_query("Give me an overview"))
+        self.assertFalse(RAGService.is_document_overview_query("What does photosynthesis do?"))
+
+    def test_document_overview_retrieves_stored_chunks_without_keyword_overlap(self):
+        db = SimpleNamespace(
+            document_name="shadowfax.pdf",
+            documents=[
+                {
+                    "page_content": "Shadowfax campus intern hiring schedule. AI build round starts at 8:30 AM.",
+                    "metadata": {"page": 1},
+                },
+                {
+                    "page_content": "Technical rounds cover the candidate solution, CS basics, SQL and a resume project.",
+                    "metadata": {"page": 1},
+                },
+            ],
+            similarity_search=lambda **kwargs: [],
+        )
+        service = RAGService(vector_db=db)
+        hits = service.retrieve("this pdf is about what?")
+        self.assertEqual(len(hits), 2)
+        self.assertEqual(hits[0]["source"], "shadowfax.pdf")
+        self.assertIn("campus intern hiring", hits[0]["page_content"].lower())
+
     def test_retrieval_returns_stable_chunk_ids_and_source_metadata(self):
         db = SimpleNamespace(
             document_name="biology.pdf",

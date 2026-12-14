@@ -3,6 +3,7 @@
 import hashlib
 import logging
 import re
+from types import SimpleNamespace
 
 from app.services.vector_store_service import VectorStoreService
 
@@ -13,6 +14,14 @@ DOCUMENT_INTENT = re.compile(
     r"from (?:the )?(?:file|document|pdf|notes)|this document|these notes)\b",
     re.IGNORECASE,
 )
+DOCUMENT_OVERVIEW_INTENT = re.compile(
+    r"\b(?:about what|what is (?:this|the) (?:pdf|document|file|notes?)|"
+    r"what(?:'s| is) (?:this|the) (?:pdf|document|file|notes?) about|"
+    r"summar(?:y|ize|ise)|overview|main (?:topic|subject)|describe (?:this|the) "
+    r"(?:pdf|document|file|notes?))\b",
+    re.IGNORECASE,
+)
+MAX_OVERVIEW_CHUNKS = 8
 
 
 class RAGService:
@@ -35,10 +44,48 @@ class RAGService:
     def is_document_query(user_query: str) -> bool:
         return bool(DOCUMENT_INTENT.search(user_query or ""))
 
+    @staticmethod
+    def is_document_overview_query(user_query: str) -> bool:
+        return bool(DOCUMENT_OVERVIEW_INTENT.search(user_query or ""))
+
+    def _overview_documents(self):
+        """Select representative stored chunks for a whole-document summary."""
+        documents = getattr(self.vector_db, "documents", None) or []
+        valid = [
+            item for item in documents
+            if isinstance(item, dict) and str(item.get("page_content", "")).strip()
+        ]
+        if len(valid) <= MAX_OVERVIEW_CHUNKS:
+            selected = valid
+        else:
+            # Sample across the complete document instead of only its first pages.
+            indexes = [
+                round(index * (len(valid) - 1) / (MAX_OVERVIEW_CHUNKS - 1))
+                for index in range(MAX_OVERVIEW_CHUNKS)
+            ]
+            selected = [valid[index] for index in dict.fromkeys(indexes)]
+        return [
+            SimpleNamespace(
+                page_content=item.get("page_content", ""),
+                metadata=item.get("metadata", {}),
+            )
+            for item in selected
+        ]
+
     def retrieve(self, user_query: str, k: int = 3):
         if not self.vector_db:
             return []
-        docs = self.vector_db.similarity_search(query=user_query, k=k, min_score=0.075)
+
+        if self.is_document_overview_query(user_query):
+            # A document-level overview has little lexical overlap with its
+            # contents (e.g. "what is this PDF about?"). Use representative
+            # chunks from the already-uploaded document, never outside context.
+            docs = self._overview_documents()
+        else:
+            docs = self.vector_db.similarity_search(
+                query=user_query, k=k, min_score=0.075
+            )
+
         results = []
         for doc in docs:
             metadata = dict(getattr(doc, "metadata", {}) or {})
