@@ -300,7 +300,10 @@ class VectorStoreService:
         )
         self._write_store(vector_db, collection_name)
 
-        logger.info("Saved %d chunks to local vector store.", len(documents))
+        logger.info(
+            "Persisted %d document chunks using the %s vector-store backend.",
+            len(documents), self.backend,
+        )
         logger.info("Active document set to %s", document_name)
         return vector_db
 
