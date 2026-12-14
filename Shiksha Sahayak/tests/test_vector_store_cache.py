@@ -64,6 +64,39 @@ class LocalVectorQueryCacheTests(unittest.TestCase):
         self.assertEqual(transform.call_count, 2)
         self.assertEqual(len(db._query_vector_cache), 0)
 
+    def test_bm25_recovers_exact_terms_when_tfidf_threshold_is_too_strict(self):
+        db = LocalVectorDB(self.documents, self.vectorizer, self.matrix)
+        results = db.similarity_search(
+            "chemical energy photosynthesis", k=1, min_score=0.99
+        )
+
+        self.assertEqual(len(results), 1)
+        self.assertIn("photosynthesis", results[0].page_content)
+        self.assertEqual(results[0].metadata["retrieval_method"], "tfidf_bm25_rrf")
+        self.assertGreater(results[0].metadata["score"], 0)
+
+    def test_hybrid_retrieval_does_not_return_arbitrary_chunks_without_overlap(self):
+        db = LocalVectorDB(self.documents, self.vectorizer, self.matrix)
+
+        self.assertEqual(
+            db.similarity_search("quantum spacecraft nebula", k=3, min_score=0.0),
+            [],
+        )
+
+    def test_bm25_handles_short_identifier_and_name_queries(self):
+        documents = [
+            {"page_content": "Campus hiring process for Shadowfax interns.", "metadata": {"page": 1}},
+            {"page_content": "SQL and database fundamentals are assessed in technical round two.", "metadata": {"page": 2}},
+        ]
+        vectorizer = TfidfVectorizer(stop_words="english", ngram_range=(1, 2))
+        matrix = vectorizer.fit_transform([item["page_content"] for item in documents])
+        db = LocalVectorDB(documents, vectorizer, matrix)
+
+        results = db.similarity_search("Shadowfax", k=1)
+
+        self.assertEqual(len(results), 1)
+        self.assertEqual(results[0].metadata["page"], 1)
+
     def test_empty_store_does_not_transform_query(self):
         transform = Mock(wraps=self.vectorizer.transform)
         self.vectorizer.transform = transform
