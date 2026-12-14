@@ -366,7 +366,6 @@ def _process_text_query(
                 current_app.logger.exception("Document retrieval failed [%s]", session_id)
                 chunks = []
         if chunks:
-        if chunks:
             llm_result = llm_service.generate_rag(
                 user_query=user_text, retrieved_chunks=chunks,
                 session_id=session_id,
