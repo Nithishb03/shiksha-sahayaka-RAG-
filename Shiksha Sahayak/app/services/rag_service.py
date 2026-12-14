@@ -88,7 +88,7 @@ class RAGService:
         tokens = re.findall(r"[a-z0-9]+", (user_query or "").lower())
         return {
             token for token in tokens
-            if len(token) > 2 and token not in RETRIEVAL_STOP_WORDS
+            if len(token) > 1 and token not in RETRIEVAL_STOP_WORDS
         }
 
     def _lexical_fallback(self, user_query: str, k: int):
