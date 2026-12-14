@@ -7,6 +7,9 @@ an existing fitted index instead of rebuilding it.
 import hashlib
 import logging
 import json
+import math
+import re
+from collections import Counter
 import numpy as np
 import os
 import pickle
@@ -18,6 +21,7 @@ from types import SimpleNamespace
 from typing import List
 
 from sklearn.feature_extraction.text import TfidfVectorizer
+from sklearn.feature_extraction.text import ENGLISH_STOP_WORDS
 from sklearn.metrics.pairwise import cosine_similarity
 
 logger = logging.getLogger(__name__)
@@ -86,24 +90,101 @@ class LocalVectorDB:
                 self._query_vector_cache.popitem(last=False)
             return query_vector
 
-    def similarity_search(self, query: str, k: int = 3, min_score: float = 0.05):
-        """Return the top matching documents using cosine similarity."""
-        if not self.documents:
+    @staticmethod
+    def _tokens(text: str):
+        """Normalize searchable terms and remove English stop words."""
+        return [
+            token for token in re.findall(r"[a-z0-9]+", (text or "").lower())
+            if len(token) > 1 and token not in ENGLISH_STOP_WORDS
+        ]
+
+    def _bm25_rank(self, query: str, limit: int):
+        """Rank stored chunks with a dependency-free BM25 keyword retriever."""
+        query_terms = set(self._tokens(query))
+        if not query_terms:
             return []
 
-        query_vector = self._get_query_vector(query)
-        scores = cosine_similarity(query_vector, self.matrix).ravel()
-        ranked_indexes = scores.argsort()[::-1][:k]
+        tokenized = [self._tokens(item.get("page_content", "")) for item in self.documents]
+        lengths = [len(tokens) for tokens in tokenized]
+        non_empty_lengths = [length for length in lengths if length]
+        if not non_empty_lengths:
+            return []
+        average_length = sum(non_empty_lengths) / len(non_empty_lengths)
+        document_frequency = Counter()
+        term_frequencies = []
+        for tokens in tokenized:
+            frequencies = Counter(tokens)
+            term_frequencies.append(frequencies)
+            document_frequency.update(set(frequencies))
 
+        total_documents = len(tokenized)
+        k1, b = 1.5, 0.75
+        scored = []
+        for index, frequencies in enumerate(term_frequencies):
+            score = 0.0
+            doc_length = lengths[index]
+            for term in query_terms:
+                frequency = frequencies.get(term, 0)
+                if not frequency:
+                    continue
+                df = document_frequency[term]
+                inverse_frequency = math.log(
+                    1.0 + (total_documents - df + 0.5) / (df + 0.5)
+                )
+                denominator = frequency + k1 * (
+                    1.0 - b + b * doc_length / average_length
+                )
+                score += inverse_frequency * (
+                    frequency * (k1 + 1.0) / denominator
+                )
+            if score > 0:
+                scored.append((index, score))
+        return sorted(scored, key=lambda item: item[1], reverse=True)[:limit]
+
+    def similarity_search(self, query: str, k: int = 3, min_score: float = 0.05):
+        """Hybrid sparse retrieval: fuse TF-IDF and BM25 rankings with RRF.
+
+        TF-IDF rewards informative phrase/term patterns; BM25 is more robust
+        for exact keywords, names, dates, IDs, and short queries. Reciprocal
+        Rank Fusion combines rank positions instead of incompatible raw scores.
+        """
+        if not self.documents or k <= 0:
+            return []
+
+        query_terms = self._tokens(query)
+        if not query_terms:
+            return []
+
+        candidate_limit = min(len(self.documents), max(k * 5, 10))
+        query_vector = self._get_query_vector(query)
+        tfidf_scores = cosine_similarity(query_vector, self.matrix).ravel()
+        tfidf_indexes = [
+            int(index) for index in tfidf_scores.argsort()[::-1][:candidate_limit]
+            if tfidf_scores[index] > min_score
+        ]
+        bm25_ranked = self._bm25_rank(query, candidate_limit)
+
+        # RRF avoids adding raw cosine and BM25 scores, which use different scales.
+        rrf_scores = {}
+        for ranked_indexes in (
+            tfidf_indexes,
+            [index for index, _score in bm25_ranked],
+        ):
+            for rank, index in enumerate(ranked_indexes):
+                rrf_scores[index] = rrf_scores.get(index, 0.0) + 1.0 / (60 + rank + 1)
+
+        ranked = sorted(rrf_scores.items(), key=lambda item: item[1], reverse=True)[:k]
         results = []
-        for index in ranked_indexes:
-            if scores[index] <= min_score:
-                continue
+        for index, fused_score in ranked:
             doc = self.documents[index]
             results.append(
                 SimpleNamespace(
                     page_content=doc["page_content"],
-                    metadata={**doc.get("metadata", {}), "score": float(scores[index])},
+                    metadata={
+                        **doc.get("metadata", {}),
+                        "score": float(fused_score),
+                        "retrieval_method": "tfidf_bm25_rrf",
+                    },
                 )
             )
         return results
