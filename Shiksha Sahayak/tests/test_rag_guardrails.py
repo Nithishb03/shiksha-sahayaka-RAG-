@@ -606,6 +606,7 @@ class GenerateRAGCitationValidationTests(unittest.TestCase):
         self._set_model_response(self._json.dumps({
             "answer": "Photosynthesis converts sunlight into glucose.",
             "citations": [{"chunk_id": "chunk-a1", "page": 2, "source": "biology.pdf"}],
+            "evidence": [{"claim": "Photosynthesis converts sunlight into glucose.", "quote": "Photosynthesis converts sunlight into glucose in chloroplasts.", "chunk_id": "chunk-a1"}],
             "grounded": True,
         }))
 
@@ -625,6 +626,7 @@ class GenerateRAGCitationValidationTests(unittest.TestCase):
         self._set_model_response(self._json.dumps({
             "answer": "**Photosynthesis** converts sunlight into glucose.",
             "citations": [{"chunk_id": "chunk-a1", "page": 2, "source": "biology.pdf"}],
+            "evidence": [{"claim": "Photosynthesis converts sunlight into glucose.", "quote": "Photosynthesis converts sunlight into glucose in chloroplasts.", "chunk_id": "chunk-a1"}],
             "grounded": True,
         }))
 
@@ -739,6 +741,7 @@ class GenerateRAGCitationValidationTests(unittest.TestCase):
                 {"chunk_id": "chunk-a2", "page": 999, "source": "forged-source.pdf"},
                 {"chunk_id": "chunk-a2", "page": 1, "source": "another-forged.pdf"},
             ],
+            "evidence": [{"claim": "Chlorophyll absorbs red and blue light.", "quote": "Chlorophyll absorbs red and blue wavelengths of light.", "chunk_id": "chunk-a2"}],
             "grounded": True,
         }))
 
@@ -827,8 +830,9 @@ class GenerateRAGCitationValidationTests(unittest.TestCase):
             # and ignore model-forged metadata.
             for hit, expected_page in ((first_hits[0], 1), (second_hits[0], 2)):
                 self._set_model_response(self._json.dumps({
-                    "answer": f"Supported answer for page {expected_page}.",
+                    "answer": hit["page_content"],
                     "citations": [{"chunk_id": hit["chunk_id"], "page": 99, "source": "forged.pdf"}],
+                    "evidence": [{"claim": hit["page_content"], "quote": hit["page_content"], "chunk_id": hit["chunk_id"]}],
                     "grounded": True,
                 }))
                 result = self.service.generate_rag(
@@ -858,6 +862,7 @@ class GenerateRAGCitationValidationTests(unittest.TestCase):
         self._set_model_response(self._json.dumps({
             "answer": "Photosynthesis uses light energy.",
             "citations": [{"chunk_id": hits[0]["chunk_id"], "page": 5, "source": "forged.pdf"}],
+            "evidence": [{"claim": "Photosynthesis uses light energy.", "quote": "Photosynthesis uses light energy.", "chunk_id": hits[0]["chunk_id"]}],
             "grounded": True,
         }))
         result = self.service.generate_rag(
