@@ -1,63 +1,85 @@
 <!doctype html>
 <html lang="en">
-  <head>
-    <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Shiksha Sahayak</title>
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css" crossorigin="anonymous" referrerpolicy="no-referrer">
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
-  </head>
-  <body>
-    <div class="app-shell">
-      <header class="app-header">
-        <div class="brand">
-          <div class="brand-icon" aria-hidden="true">
-            <i class="fa-solid fa-sparkles"></i>
-          </div>
-          <div>
-            <h1>Shiksha <span>Sahayak</span></h1>
-            <p>AI study companion</p>
-          </div>
-        </div>
-        <div class="header-actions">
-          <span class="online-status"><i></i> Online</span>
-          <button id="clearBtn" class="icon-button" type="button" title="Clear chat" aria-label="Clear chat">
-            <i class="fa-solid fa-rotate-left"></i>
-          </button>
-        </div>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f6f8fc">
+  <title>Shiksha Sahayaka — Your AI study workspace</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css" crossorigin="anonymous" referrerpolicy="no-referrer">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+<body>
+  <div class="workspace">
+    <aside class="sidebar" aria-label="Main navigation">
+      <a class="brand" href="/" aria-label="Shiksha Sahayaka home">
+        <span class="brand-mark"><i class="fa-solid fa-graduation-cap"></i></span>
+        <span class="brand-copy"><strong>Shiksha <em>Sahayaka</em></strong><small>YOUR AI STUDY SPACE</small></span>
+      </a>
+      <button class="new-chat" id="clearBtn" type="button"><i class="fa-solid fa-plus"></i> New study session</button>
+      <div class="side-label">WORKSPACE</div>
+      <div class="nav-item active"><i class="fa-regular fa-comments"></i><span>Study assistant</span></div>
+      <button class="nav-item nav-button" type="button" data-action="upload"><i class="fa-regular fa-folder-open"></i><span>Upload materials</span></button>
+      <div class="side-divider"></div>
+      <div class="side-label">YOUR MATERIALS</div>
+      <div class="document-empty" id="documentEmpty">
+        <span class="empty-file"><i class="fa-regular fa-file-pdf"></i></span>
+        <p>No document added yet</p>
+        <small>Upload a PDF to start asking questions from your notes.</small>
+        <button type="button" class="text-action" data-action="upload">Add a document <i class="fa-solid fa-arrow-up-right-from-square"></i></button>
+      </div>
+      <div class="document-card" id="documentCard" hidden>
+        <span class="document-icon"><i class="fa-regular fa-file-pdf"></i></span>
+        <span class="document-meta"><strong id="documentName">Study notes.pdf</strong><small id="documentDetails">Ready to study</small></span>
+        <i class="fa-solid fa-circle-check document-check" aria-label="Indexed"></i>
+      </div>
+      <div class="sidebar-bottom">
+        <div class="privacy-note"><i class="fa-solid fa-shield-halved"></i><span><strong>Study with confidence</strong><small>Answers from your notes include source references when available.</small></span></div>
+        <div class="profile-row"><span class="avatar">S</span><span><strong>Shiksha Sahayaka</strong><small>AI learning companion</small></span><span class="online-dot" title="Service status"></span></div>
+      </div>
+    </aside>
+
+    <main class="main-panel">
+      <header class="topbar">
+        <div class="breadcrumb"><span>Workspace</span><i class="fa-solid fa-chevron-right"></i><strong>Study assistant</strong></div>
+        <div class="topbar-actions"><span class="service-status"><i></i> Ready to help</span><button class="mobile-new" id="mobileNewChat" type="button" aria-label="New study session"><i class="fa-solid fa-plus"></i></button></div>
       </header>
 
-      <main id="conversation" class="conversation" aria-live="polite">
-        <section id="welcome" class="welcome">
-          <div class="welcome-mark"><i class="fa-solid fa-wand-magic-sparkles"></i></div>
-          <p class="eyebrow">YOUR PERSONAL STUDY SPACE</p>
-          <h2>Explore your notes with AI.</h2>
-          <p>Ask questions, understand diagrams, and turn your study material into clear answers.</p>
-          <div class="quick-actions" aria-label="Quick actions">
-            <button class="quick-action" type="button" data-action="upload"><i class="fa-regular fa-file-pdf"></i><span>Upload notes</span></button>
-            <button class="quick-action" type="button" data-action="image"><i class="fa-regular fa-image"></i><span>Analyze image</span></button>
-          </div>
-        </section>
-      </main>
+      <section class="chat-layout">
+        <div class="chat-heading">
+          <div><div class="section-kicker">YOUR PERSONAL LEARNING SPACE</div><h1>Learn something <span>new today.</span></h1><p>Ask questions, explore concepts, and understand your study materials.</p></div>
+          <div class="heading-art" aria-hidden="true"><i class="fa-solid fa-book-open"></i><span></span></div>
+        </div>
 
-      <footer class="composer-wrap">
-        <div id="fileStatus" class="file-status" hidden></div>
-        <form id="chatForm" class="composer" autocomplete="off">
-          <input id="fileInput" type="file" accept="application/pdf,image/*" hidden>
-          <button id="attachBtn" class="tool-button" type="button" title="Upload PDF notes or image" aria-label="Upload PDF notes or image">
-            <i class="fa-solid fa-paperclip"></i>
-          </button>
-          <textarea id="messageInput" rows="1" placeholder="Ask a question about your notes..." aria-label="Message"></textarea>
-          <button id="sendBtn" class="send-button" type="submit" title="Send" aria-label="Send">
-            <i class="fa-solid fa-paper-plane"></i>
-          </button>
-        </form>
-      </footer>
-    </div>
+        <div id="conversation" class="conversation" aria-live="polite" aria-relevant="additions text">
+          <section id="welcome" class="welcome">
+            <div class="welcome-title"><span class="sparkle"><i class="fa-solid fa-wand-magic-sparkles"></i></span><div><strong>Where should we begin?</strong><small>Choose a starting point or type your own question.</small></div></div>
+            <div class="prompt-grid" aria-label="Suggested prompts">
+              <button class="prompt-card" type="button" data-prompt="Explain a difficult topic in simple words."><span class="prompt-icon violet"><i class="fa-solid fa-lightbulb"></i></span><strong>Explain a topic</strong><small>Break down complex ideas into simple steps.</small><i class="fa-solid fa-arrow-up-right prompt-arrow"></i></button>
+              <button class="prompt-card" type="button" data-prompt="Summarize my uploaded study notes."><span class="prompt-icon blue"><i class="fa-solid fa-list-check"></i></span><strong>Summarize my notes</strong><small>Get the important points in one place.</small><i class="fa-solid fa-arrow-up-right prompt-arrow"></i></button>
+              <button class="prompt-card" type="button" data-prompt="Create practice questions from my study material."><span class="prompt-icon amber"><i class="fa-solid fa-clipboard-question"></i></span><strong>Practice questions</strong><small>Test what you have learned.</small><i class="fa-solid fa-arrow-up-right prompt-arrow"></i></button>
+              <button class="prompt-card" type="button" data-action="image"><span class="prompt-icon green"><i class="fa-regular fa-image"></i></span><strong>Understand a diagram</strong><small>Upload an image and ask what it means.</small><i class="fa-solid fa-arrow-up-right prompt-arrow"></i></button>
+            </div>
+            <div class="welcome-tip"><i class="fa-regular fa-lightbulb"></i><span><strong>Study tip</strong> Upload your PDF notes first for answers grounded in your material.</span></div>
+          </section>
+        </div>
 
-    <script src="{{ url_for('static', filename='js/main.js') }}" defer></script>
-  </body>
+        <footer class="composer-area">
+          <div id="fileStatus" class="file-status" role="status" hidden></div>
+          <div id="attachmentPreview" class="attachment-preview" hidden><i class="fa-regular fa-image"></i><span id="attachmentName"></span><button id="removeAttachment" type="button" aria-label="Remove attachment"><i class="fa-solid fa-xmark"></i></button></div>
+          <form id="chatForm" class="composer" autocomplete="off">
+            <input id="fileInput" type="file" accept="application/pdf,image/*" hidden>
+            <button id="attachBtn" class="composer-tool" type="button" title="Attach PDF or image" aria-label="Attach PDF or image"><i class="fa-solid fa-paperclip"></i></button>
+            <textarea id="messageInput" rows="1" placeholder="Ask anything about your studies..." aria-label="Message"></textarea>
+            <button id="sendBtn" class="send-button" type="submit" aria-label="Send message" title="Send message"><i class="fa-solid fa-arrow-up"></i></button>
+          </form>
+          <p class="composer-hint">Press <kbd>Enter</kbd> to send · <kbd>Shift + Enter</kbd> for a new line</p>
+        </footer>
+      </section>
+    </main>
+  </div>
+  <script src="{{ url_for('static', filename='js/main.js') }}" defer></script>
+</body>
 </html>
