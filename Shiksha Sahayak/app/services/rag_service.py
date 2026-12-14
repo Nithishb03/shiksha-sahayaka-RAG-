@@ -15,7 +15,7 @@ DOCUMENT_INTENT = re.compile(
     re.IGNORECASE,
 )
 DOCUMENT_OVERVIEW_INTENT = re.compile(
-    r"\b(?:about what|"
+    r"\b(?:about what\b|"
     # A whole-document overview ends at the overview cue. Do not classify
     # targeted questions ("what does the PDF say about photosynthesis?")
     # as overviews: that would return every chunk and bypass relevance search.
@@ -26,8 +26,8 @@ DOCUMENT_OVERVIEW_INTENT = re.compile(
     r"what\b.{0,48}\b(?:pdf|document|file|notes?)\b.{0,24}\b"
     r"(?:about|cover|covers|contain|contains|discuss|discusses)\s*[?.!]*$|"
     r"explain\b.{0,24}\b(?:about\b.{0,12})?(?:pdf|document|file|notes?)\s*[?.!]*$|"
-    r"summar(?:y|ize|ise)|overview|main (?:topic|subject)|describe (?:this|the) "
-    r"(?:pdf|document|file|notes?))\b",
+    r"summar(?:y|ize|ise)\b|overview\b|main (?:topic|subject)\b|describe (?:this|the) "
+    r"(?:pdf|document|file|notes?)\b)",
     re.IGNORECASE,
 )
 MAX_OVERVIEW_CHUNKS = 8
