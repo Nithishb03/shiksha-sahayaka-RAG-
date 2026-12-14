@@ -129,6 +129,48 @@ class RetrievalGuardrailTests(unittest.TestCase):
         self.assertIsNone(service.get_answer("unrelated query"))
 
 
+    def test_lexical_fallback_recovers_relevant_chunks_when_tfidf_has_no_match(self):
+        db = SimpleNamespace(
+            document_name="shadowfax.pdf",
+            documents=[
+                {
+                    "page_content": "The AI build round starts at 8:30 AM and candidates must submit a public GitHub repository.",
+                    "metadata": {"page": 1},
+                },
+                {
+                    "page_content": "Technical round two covers computer science basics, SQL, and one resume project.",
+                    "metadata": {"page": 2},
+                },
+                {
+                    "page_content": "The HR round follows the technical interviews.",
+                    "metadata": {"page": 3},
+                },
+            ],
+            similarity_search=lambda **kwargs: [],
+        )
+        service = RAGService(vector_db=db)
+        hits = service.retrieve("When does the AI build round start?", k=2)
+        self.assertTrue(hits)
+        self.assertEqual(hits[0]["page"], 1)
+        self.assertIn("8:30 AM", hits[0]["page_content"])
+        self.assertEqual(hits[0]["source"], "shadowfax.pdf")
+        self.assertTrue(hits[0]["chunk_id"])
+        self.assertGreater(hits[0]["score"], 0)
+
+    def test_lexical_fallback_keeps_unrelated_queries_fail_closed(self):
+        db = SimpleNamespace(
+            document_name="shadowfax.pdf",
+            documents=[
+                {"page_content": "AI build round starts at 8:30 AM.", "metadata": {"page": 1}},
+                {"page_content": "Technical interviews cover SQL and CS basics.", "metadata": {"page": 2}},
+            ],
+            similarity_search=lambda **kwargs: [],
+        )
+        service = RAGService(vector_db=db)
+        self.assertEqual(service.retrieve("What is the capital of Japan?"), [])
+        self.assertIsNone(service.get_answer("What is the capital of Japan?"))
+
+
 class CitationSchemaTests(unittest.TestCase):
     def test_citation_requires_chunk_id(self):
         with self.assertRaises(Exception):

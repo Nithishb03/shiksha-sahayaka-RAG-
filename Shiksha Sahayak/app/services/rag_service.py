@@ -16,13 +16,7 @@ DOCUMENT_INTENT = re.compile(
 )
 DOCUMENT_OVERVIEW_INTENT = re.compile(
     r"\b(?:about what\b|"
-    # A whole-document overview ends at the overview cue. Do not classify
-    # targeted questions ("what does the PDF say about photosynthesis?")
-    # as overviews: that would return every chunk and bypass relevance search.
     r"what(?:'s| is) (?:this|the) (?:pdf|document|file|notes?) about\s*[?.!]*$|"
-    # Tolerate missing/garbled short words in casual overview questions such
-    # as "what sithe pdf about" and "what this pdf about", but require the
-    # query to end after the overview cue rather than a specific subject.
     r"what\b.{0,48}\b(?:pdf|document|file|notes?)\b.{0,24}\b"
     r"(?:about|cover|covers|contain|contains|discuss|discusses)\s*[?.!]*$|"
     r"explain\b.{0,24}\b(?:about\b.{0,12})?(?:pdf|document|file|notes?)\s*[?.!]*$|"
@@ -31,6 +25,15 @@ DOCUMENT_OVERVIEW_INTENT = re.compile(
     re.IGNORECASE,
 )
 MAX_OVERVIEW_CHUNKS = 8
+# Remove question scaffolding so fallback retrieval ranks document concepts,
+# not generic words such as "what", "tell", or "according".
+RETRIEVAL_STOP_WORDS = {
+    "a", "about", "according", "an", "and", "are", "as", "at", "be", "brief",
+    "can", "could", "describe", "did", "do", "does", "explain", "find", "for",
+    "from", "give", "in", "is", "it", "me", "of", "on", "or", "please", "say",
+    "should", "summarise", "summarize", "tell", "that", "the", "their", "this",
+    "to", "was", "what", "when", "where", "which", "who", "why", "with", "would",
+}
 
 
 class RAGService:
@@ -67,7 +70,6 @@ class RAGService:
         if len(valid) <= MAX_OVERVIEW_CHUNKS:
             selected = valid
         else:
-            # Sample across the complete document instead of only its first pages.
             indexes = [
                 round(index * (len(valid) - 1) / (MAX_OVERVIEW_CHUNKS - 1))
                 for index in range(MAX_OVERVIEW_CHUNKS)
@@ -81,19 +83,70 @@ class RAGService:
             for item in selected
         ]
 
+    @staticmethod
+    def _query_terms(user_query: str):
+        tokens = re.findall(r"[a-z0-9]+", (user_query or "").lower())
+        return {
+            token for token in tokens
+            if len(token) > 1 and token not in RETRIEVAL_STOP_WORDS
+        }
+
+    def _lexical_fallback(self, user_query: str, k: int):
+        """Recover relevant chunks when TF-IDF has no usable match.
+
+        This searches only the active session's stored chunks. It does not
+        introduce external context and returns nothing when no query concept
+        appears in the document, preserving fail-closed behavior.
+        """
+        query_terms = self._query_terms(user_query)
+        if not query_terms:
+            return []
+
+        documents = getattr(self.vector_db, "documents", None) or []
+        ranked = []
+        for index, item in enumerate(documents):
+            if not isinstance(item, dict):
+                continue
+            content = str(item.get("page_content", "") or "")
+            if not content.strip():
+                continue
+            content_terms = set(re.findall(r"[a-z0-9]+", content.lower()))
+            matched = query_terms & content_terms
+            if not matched:
+                continue
+            # Coverage rewards chunks containing a larger share of the
+            # meaningful query concepts; overlap breaks ties deterministically.
+            coverage = len(matched) / len(query_terms)
+            score = coverage + (len(matched) / max(len(content_terms), 1)) * 0.01
+            ranked.append((score, index, item, matched))
+
+        ranked.sort(key=lambda entry: (-entry[0], entry[1]))
+        results = []
+        for score, _, item, _ in ranked[:max(1, k)]:
+            results.append(SimpleNamespace(
+                page_content=item.get("page_content", ""),
+                metadata={**(item.get("metadata") or {}), "score": float(score),
+                          "retrieval_method": "lexical_fallback"},
+            ))
+        if results:
+            logger.info(
+                "TF-IDF returned no matches; lexical fallback selected %d chunks.",
+                len(results),
+            )
+        return results
+
     def retrieve(self, user_query: str, k: int = 3):
         if not self.vector_db:
             return []
 
         if self.is_document_overview_query(user_query):
-            # A document-level overview has little lexical overlap with its
-            # contents (e.g. "what is this PDF about?"). Use representative
-            # chunks from the already-uploaded document, never outside context.
             docs = self._overview_documents()
         else:
             docs = self.vector_db.similarity_search(
                 query=user_query, k=k, min_score=0.075
             )
+            if not docs:
+                docs = self._lexical_fallback(user_query, k)
 
         results = []
         for doc in docs:
@@ -104,8 +157,6 @@ class RAGService:
             page = metadata.get("page")
             parsed_page = int(page) if str(page).isdigit() else None
             if parsed_page is not None and parsed_page < 1:
-                # Legacy indexes stored 0-based page numbers; omit invalid values
-                # so RAGCitation(ge=1) does not fail without shifting 1-based pages.
                 parsed_page = None
             source = metadata.get("source") or self.active_document_name
             stable = hashlib.sha256(
