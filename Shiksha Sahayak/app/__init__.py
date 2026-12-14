@@ -91,25 +91,5 @@ def initialize_services(app: Flask) -> None:
     from app.services.stt_service import STTService
     from app.services.tts_service import TTSService
     from app.services.prompt_manager import PromptManager
-    # RAG service ties retrieval (Chroma) with prompt augmentation
-    try:
-        from app.services.rag_service import RAGService
-    except Exception:
-        RAGService = None
-
-    # Initialize Redis-backed memory first so quota tracking can reuse its client.
-    app.memory_service = MemoryService()
-    app.llm_service = LLMService(redis_client=app.memory_service.client)
-    app.stt_service = STTService()
-    app.tts_service = TTSService()
-    app.prompt_manager = PromptManager()
-
-    # Initialize RAG service if available — optional and may be heavy (loads embeddings)
-    if RAGService is not None:
-        try:
-            app.rag_service = RAGService(redis_client=app.memory_service.client)
-        except Exception:
-            # If RAG initialization fails, continue without RAG but log a warning
-            app.logger.warning("RAGService failed to initialize — continuing without retrieval augmentation.")
 
     app.logger.info("All services initialized successfully.")
