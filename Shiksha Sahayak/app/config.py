@@ -5,6 +5,7 @@ the principle of single responsibility and enabling easy testing.
 """
 
 import os
+import secrets
 from typing import Optional
 
 
@@ -16,8 +17,13 @@ class AppConfig:
     """
 
     # Flask
-    SECRET_KEY: str = os.getenv('FLASK_SECRET_KEY', 'dev-secret-key-change-in-production')
-    DEBUG: bool = os.getenv('FLASK_DEBUG', 'true').lower() == 'true'
+    SECRET_KEY: str = os.getenv('FLASK_SECRET_KEY') or secrets.token_urlsafe(32)
+    DEBUG: bool = os.getenv('FLASK_DEBUG', 'false').strip().lower() in {'1', 'true', 'yes', 'on'}
+    ENVIRONMENT: str = os.getenv('FLASK_ENV', 'production' if os.getenv('VERCEL') else 'development').lower()
+    MAX_PDF_SIZE: int = int(os.getenv('MAX_PDF_SIZE', str(16 * 1024 * 1024)))
+    VECTOR_STORE_BACKEND: str = os.getenv('VECTOR_STORE_BACKEND', 'redis' if os.getenv('VERCEL') else 'local').lower()
+    VECTOR_STORE_REDIS_KEY: str = os.getenv('VECTOR_STORE_REDIS_KEY', 'shiksha_sahayaka:vector_store:v1')
+    VECTOR_STORE_MAX_BYTES: int = int(os.getenv('VECTOR_STORE_MAX_BYTES', str(8 * 1024 * 1024)))
 
     # File uploads
     UPLOAD_FOLDER: str = os.getenv('UPLOAD_FOLDER', os.path.join(os.path.dirname(os.path.dirname(__file__)), 'uploads'))
