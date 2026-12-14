@@ -261,6 +261,14 @@ class LLMService:
         if not isinstance(payload, dict):
             raise ValueError("Gemini RAG response must be a JSON object")
 
+        allowed_keys = {"answer", "citations", "grounded", "refusal_reason", "thought"}
+        unexpected_keys = set(payload) - allowed_keys
+        if unexpected_keys:
+            raise ValueError(
+                "Gemini returned unsupported fields: "
+                + ", ".join(sorted(unexpected_keys))
+            )
+
         citations = payload.get("citations", [])
         if not isinstance(citations, list):
             raise ValueError("Gemini citations must be a list")
