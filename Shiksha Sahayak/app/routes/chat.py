@@ -38,7 +38,8 @@ def _get_session_id() -> str:
     Returns:
         A string session identifier.
     """
-    if not session.get('user_id'):
+    existing = session.get('user_id')
+    if not isinstance(existing, str) or not existing.strip():
         import uuid
         session['user_id'] = str(uuid.uuid4())
         session.permanent = True

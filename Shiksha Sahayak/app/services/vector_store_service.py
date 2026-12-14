@@ -11,6 +11,7 @@ import numpy as np
 import os
 import pickle
 import threading
+import uuid
 from collections import OrderedDict
 from pathlib import Path
 from types import SimpleNamespace
@@ -113,16 +114,32 @@ class VectorStoreService:
 
     _write_lock = threading.Lock()
 
-    def __init__(self, redis_client=None, session_id=None):
+    def __init__(self, redis_client=None, session_id=None, redis_ttl_seconds=None):
         from app.config import AppConfig
         self.backend = getattr(AppConfig, "VECTOR_STORE_BACKEND", "local")
         self.redis_client = redis_client
         # Every browser session receives an isolated index. Hash the opaque
         # session identifier so it is never exposed in Redis keys or file paths.
-        scope = hashlib.sha256(str(session_id or "default").encode("utf-8")).hexdigest()
+        # Empty or missing session IDs receive a unique ephemeral scope so they
+        # never accidentally share a document index.
+        normalized_session = (
+            session_id.strip()
+            if isinstance(session_id, str)
+            else ("" if session_id is None else str(session_id).strip())
+        )
+        raw_scope = normalized_session or f"ephemeral:{uuid.uuid4().hex}"
+        scope = hashlib.sha256(raw_scope.encode("utf-8")).hexdigest()
         base_key = getattr(AppConfig, "VECTOR_STORE_REDIS_KEY", "shiksha_sahayaka:vector_store:v1")
         self.redis_key = f"{base_key}:{scope}"
         self.max_payload_bytes = int(getattr(AppConfig, "VECTOR_STORE_MAX_BYTES", 8 * 1024 * 1024))
+        configured_ttl = (
+            getattr(AppConfig, "VECTOR_STORE_REDIS_TTL", 86400)
+            if redis_ttl_seconds is None
+            else redis_ttl_seconds
+        )
+        self.redis_ttl_seconds = int(configured_ttl)
+        if self.redis_ttl_seconds <= 0:
+            raise ValueError("VECTOR_STORE_REDIS_TTL must be a positive integer.")
         self.persist_directory = os.getenv("CHROMA_PERSIST_DIRECTORY", "./chroma_db")
         self.store_path = Path(self.persist_directory) / f"tfidf_store-{scope}.pkl"
         if self.backend not in {"local", "redis"}:
@@ -175,11 +192,18 @@ class VectorStoreService:
         return encoded
 
     def _write_store(self, vector_db, collection_name):
-        """Persist atomically locally or as one bounded Redis value."""
+        """Persist atomically locally or as one bounded, expiring Redis value."""
         if self.backend == "redis":
             if self.redis_client is None:
                 raise RuntimeError("Redis is required for persistent vector storage.")
-            self.redis_client.set(self.redis_key, self._redis_payload(vector_db, collection_name))
+            payload = self._redis_payload(vector_db, collection_name)
+            written = self.redis_client.set(
+                self.redis_key,
+                payload,
+                ex=self.redis_ttl_seconds,
+            )
+            if written is False:
+                raise RuntimeError("Redis failed to persist vector storage.")
             return
         Path(self.persist_directory).mkdir(parents=True, exist_ok=True)
         temporary_path = self.store_path.with_suffix(self.store_path.suffix + ".tmp")

@@ -119,26 +119,29 @@ def llms_txt_well_known():
 
 @main_bp.route('/debug/status')
 def debug_status():
-    """Return a small JSON summary of service availability for debugging.
-
-    Useful to verify whether RAG and LLM services initialized and whether
-    a vector DB exists on disk.
-    """
+    """Return a sanitized summary of service and architecture readiness."""
     from flask import jsonify, current_app
-    status = {
-        'llm_configured': bool(getattr(current_app, 'llm_service', None) and current_app.llm_service.client is not None),
-        'rag_available': bool(getattr(current_app, 'rag_service', None)),
-        'rag_db_loaded': False,
-        'active_document': None,
-        'redis_connected': bool(getattr(current_app, 'memory_service', None) and current_app.memory_service.health_check()),
-    }
-    rag = getattr(current_app, 'rag_service', None)
-    if rag:
-        try:
-            status['rag_db_loaded'] = bool(getattr(rag, 'vector_db', None))
-            status['active_document'] = getattr(rag, 'active_document_name', None)
-        except Exception:
-            status['rag_db_loaded'] = False
-            status['active_document'] = None
 
-    return jsonify(status)
+    environment = current_app.config.get('ENVIRONMENT', 'development')
+    debug_enabled = bool(current_app.config.get('DEBUG', False))
+    backend = current_app.config.get('VECTOR_STORE_BACKEND', 'local')
+    redis_configured = bool(
+        current_app.config.get('REDIS_URL') or current_app.config.get('REDIS_HOST')
+    )
+    memory_service = getattr(current_app, 'memory_service', None)
+    redis_connected = bool(memory_service and memory_service.health_check())
+    llm_service = getattr(current_app, 'llm_service', None)
+    llm_configured = bool(llm_service and llm_service.client is not None)
+    rag_available = backend == 'local' or (backend == 'redis' and redis_connected)
+
+    return jsonify({
+        'environment': environment,
+        'debug': debug_enabled,
+        'llm_configured': llm_configured,
+        'vector_store_backend': backend,
+        'rag_scope': 'per_request_session',
+        'rag_initialized_per_request': True,
+        'rag_available': rag_available,
+        'redis_configured': redis_configured,
+        'redis_connected': redis_connected,
+    })

@@ -45,12 +45,21 @@ def create_app(config_object: Any = None) -> Flask:
     else:
         app.config.from_object(config_object)
 
-    # Production must never start with a missing or placeholder signing secret.
+    # Production must fail closed on weak secrets, debug mode, or non-Redis persistence.
     if app.config.get('ENVIRONMENT') == 'production':
         secret = app.config.get('SECRET_KEY') or ''
-        if len(secret) < 32 or secret in {'dev-secret-key-change-in-production', 'change-this-to-a-random-string'}:
+        placeholder_secrets = {
+            'dev-secret-key-change-in-production',
+            'change-this-to-a-random-string',
+            'replace-with-a-random-secret-at-least-32-characters',
+        }
+        if len(secret) < 32 or secret in placeholder_secrets:
             raise RuntimeError('FLASK_SECRET_KEY must be a strong random value of at least 32 characters in production.')
         app.config['DEBUG'] = False
+        if app.config.get('VECTOR_STORE_BACKEND') != 'redis':
+            raise RuntimeError('VECTOR_STORE_BACKEND must be set to "redis" in production.')
+        if not (app.config.get('REDIS_URL') or app.config.get('REDIS_HOST')):
+            raise RuntimeError('REDIS_URL or REDIS_HOST must be configured in production.')
 
     # Ensure upload directory exists
     os.makedirs(app.config['UPLOAD_FOLDER'], exist_ok=True)
@@ -66,7 +75,7 @@ def create_app(config_object: Any = None) -> Flask:
     register_blueprints(app)
 
     # Initialize services
-    initialize_services(app)
+    initialize_services(app, config_object=config_object)
 
     return app
 
@@ -80,7 +89,7 @@ def register_blueprints(app: Flask) -> None:
     app.register_blueprint(chat_bp)
 
 
-def initialize_services(app: Flask) -> None:
+def initialize_services(app: Flask, config_object: Any = None) -> None:
     """Initialize application services and attach to app instance.
 
     All core services are created eagerly at startup to detect
@@ -93,8 +102,10 @@ def initialize_services(app: Flask) -> None:
     from app.services.prompt_manager import PromptManager
 
     # Initialize Redis-backed memory first so quota tracking can reuse its client.
-    app.memory_service = MemoryService()
-    app.llm_service = LLMService(redis_client=app.memory_service.client)
+    app.memory_service = MemoryService(config=app.config)
+    if app.config.get('ENVIRONMENT') == 'production' and app.memory_service.client is None:
+        raise RuntimeError('Active Redis connection is required in production for persistent vector storage.')
+    app.llm_service = LLMService(redis_client=app.memory_service.client, config=config_object)
     app.stt_service = STTService()
     app.tts_service = TTSService()
     app.prompt_manager = PromptManager()

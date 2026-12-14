@@ -36,7 +36,7 @@ class DocumentLoaderService:
 
         reader = PdfReader(path)
         docs = []
-        for i, page in enumerate(reader.pages):
+        for i, page in enumerate(reader.pages, start=1):
             try:
                 text = page.extract_text() or ""
             except Exception:

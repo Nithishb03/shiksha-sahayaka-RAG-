@@ -53,8 +53,8 @@ class LLMResult:
 class LLMService:
     """Generate text and multimodal responses through the Google Gen AI SDK."""
 
-    def __init__(self, redis_client=None) -> None:
-        self.config = AppConfig
+    def __init__(self, redis_client=None, config=None) -> None:
+        self.config = config if config is not None else AppConfig
         self.prompt_manager = PromptManager()
         self._client = self._create_client()
         self._quota_manager = ModelQuotaManager(

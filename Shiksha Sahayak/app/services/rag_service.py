@@ -46,13 +46,18 @@ class RAGService:
             if not content.strip():
                 continue
             page = metadata.get("page")
+            parsed_page = int(page) if str(page).isdigit() else None
+            if parsed_page is not None and parsed_page < 1:
+                # Legacy indexes stored 0-based page numbers; omit invalid values
+                # so RAGCitation(ge=1) does not fail without shifting 1-based pages.
+                parsed_page = None
             source = metadata.get("source") or self.active_document_name
             stable = hashlib.sha256(
                 f"{source or ''}|{page or ''}|{content}".encode("utf-8")
             ).hexdigest()[:16]
             results.append({
                 "chunk_id": stable,
-                "page": int(page) if str(page).isdigit() else None,
+                "page": parsed_page,
                 "source": source,
                 "page_content": content,
                 "score": float(metadata.get("score", 0.0)),

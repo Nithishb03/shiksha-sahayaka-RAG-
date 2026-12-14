@@ -1,6 +1,5 @@
 """Tests for the local TF-IDF vector store and query-vector cache."""
 
-import hashlib
 import os
 import pickle
 import tempfile
@@ -212,7 +211,9 @@ class SourcePdfFingerprintTests(unittest.TestCase):
             self.assertIsNone(service.load_existing_source("different-file"))
 
     def test_ingest_route_skips_pdf_loader_and_splitter_for_identical_file(self):
+        from app.config import AppConfig
         from app.services.document_loader import DocumentLoaderService
+        from app.services.rag_service import RAGService
         from app.services.text_splitter_service import TextSplitterService
 
         with tempfile.TemporaryDirectory() as directory:
@@ -220,41 +221,118 @@ class SourcePdfFingerprintTests(unittest.TestCase):
             upload_directory = str(Path(directory) / "uploads")
             Path(upload_directory).mkdir()
             pdf_bytes = b"%PDF-1.7 identical upload content"
-            source_hash = hashlib.sha256(pdf_bytes).hexdigest()
-
-            service = VectorStoreService()
-            service.persist_directory = store_directory
-            service.store_path = Path(store_directory) / "tfidf_store.pkl"
-            service.create_and_save_db(
-                [SimpleNamespace(page_content="existing indexed lesson content", metadata={"page": 1})],
-                document_name="original.pdf",
-                source_fingerprint=source_hash,
-            )
 
             app = Flask(__name__)
             app.secret_key = "test-secret"
             app.config["UPLOAD_FOLDER"] = upload_directory
             app.register_blueprint(chat_bp)
             app.memory_service = Mock()
-            app.rag_service = Mock()
+            app.memory_service.client = None
 
-            with patch.dict(os.environ, {"CHROMA_PERSIST_DIRECTORY": store_directory}):
-                with patch.object(DocumentLoaderService, "load_single_pdf", side_effect=AssertionError("PDF extraction must be skipped")):
-                    with patch.object(TextSplitterService, "chunk_documents", side_effect=AssertionError("chunking must be skipped")):
-                        with app.test_client() as client:
-                            response = client.post(
-                                "/ingest",
-                                data={"file": (BytesIO(pdf_bytes), "renamed.pdf")},
-                                content_type="multipart/form-data",
-                            )
+            lesson_chunks = [
+                SimpleNamespace(
+                    page_content="existing indexed lesson content",
+                    metadata={"page": 1},
+                )
+            ]
 
-            self.assertEqual(response.status_code, 200)
-            payload = response.get_json()
-            self.assertTrue(payload["duplicate"])
-            self.assertEqual(payload["document"], "renamed.pdf")
-            self.assertEqual(payload["count"], 1)
-            app.rag_service.update_vector_db.assert_called_once()
-            app.memory_service.clear_conversation.assert_called_once()
+            with patch.dict(os.environ, {"CHROMA_PERSIST_DIRECTORY": store_directory}), \
+                 patch.object(AppConfig, "VECTOR_STORE_BACKEND", "local"):
+                with app.test_client() as client_a, app.test_client() as client_b:
+                    with patch.object(
+                        DocumentLoaderService,
+                        "load_single_pdf",
+                        return_value=lesson_chunks,
+                    ) as mock_load_a, patch.object(
+                        TextSplitterService,
+                        "chunk_documents",
+                        return_value=lesson_chunks,
+                    ) as mock_split_a:
+                        first_response = client_a.post(
+                            "/ingest",
+                            data={"file": (BytesIO(pdf_bytes), "original.pdf")},
+                            content_type="multipart/form-data",
+                        )
+
+                    self.assertEqual(first_response.status_code, 200)
+                    first_payload = first_response.get_json()
+                    self.assertFalse(first_payload["duplicate"])
+                    self.assertEqual(first_payload["document"], "original.pdf")
+                    self.assertEqual(first_payload["count"], 1)
+                    mock_load_a.assert_called_once()
+                    mock_split_a.assert_called_once()
+
+                    with patch.object(
+                        DocumentLoaderService,
+                        "load_single_pdf",
+                        side_effect=AssertionError("PDF extraction must be skipped"),
+                    ), patch.object(
+                        TextSplitterService,
+                        "chunk_documents",
+                        side_effect=AssertionError("chunking must be skipped"),
+                    ):
+                        second_response = client_a.post(
+                            "/ingest",
+                            data={"file": (BytesIO(pdf_bytes), "renamed.pdf")},
+                            content_type="multipart/form-data",
+                        )
+
+                    self.assertEqual(second_response.status_code, 200)
+                    second_payload = second_response.get_json()
+                    self.assertTrue(second_payload["duplicate"])
+                    self.assertEqual(second_payload["document"], "renamed.pdf")
+                    self.assertEqual(second_payload["count"], 1)
+
+                    with client_a.session_transaction() as sess_a:
+                        session_a_id = sess_a["user_id"]
+
+                    rag_a = RAGService(session_id=session_a_id)
+                    self.assertIsNotNone(rag_a.vector_db)
+                    self.assertEqual(rag_a.active_document_name, "renamed.pdf")
+                    self.assertEqual(len(rag_a.vector_db.documents), 1)
+                    retrieved_a = rag_a.retrieve("indexed lesson")
+                    self.assertEqual(len(retrieved_a), 1)
+                    self.assertEqual(retrieved_a[0]["source"], "renamed.pdf")
+
+                    # A separate session uploading the exact same PDF bytes must not reuse
+                    # Session A's source fingerprint or skip extraction/chunking.
+                    other_chunks = [
+                        SimpleNamespace(
+                            page_content="separate session indexed lesson content",
+                            metadata={"page": 1},
+                        )
+                    ]
+                    with patch.object(
+                        DocumentLoaderService,
+                        "load_single_pdf",
+                        return_value=other_chunks,
+                    ) as mock_load_b, patch.object(
+                        TextSplitterService,
+                        "chunk_documents",
+                        return_value=other_chunks,
+                    ) as mock_split_b:
+                        other_response = client_b.post(
+                            "/ingest",
+                            data={"file": (BytesIO(pdf_bytes), "other_student.pdf")},
+                            content_type="multipart/form-data",
+                        )
+
+                    self.assertEqual(other_response.status_code, 200)
+                    other_payload = other_response.get_json()
+                    self.assertFalse(other_payload["duplicate"])
+                    self.assertEqual(other_payload["document"], "other_student.pdf")
+                    self.assertEqual(other_payload["count"], 1)
+                    mock_load_b.assert_called_once()
+                    mock_split_b.assert_called_once()
+
+                    with client_b.session_transaction() as sess_b:
+                        session_b_id = sess_b["user_id"]
+
+                    self.assertNotEqual(session_a_id, session_b_id)
+                    self.assertFalse((Path(store_directory) / "tfidf_store.pkl").exists())
+                    self.assertEqual(len(list(Path(store_directory).glob("tfidf_store-*.pkl"))), 2)
+                    self.assertFalse(hasattr(app, "rag_service"))
+                    self.assertEqual(app.memory_service.clear_conversation.call_count, 3)
 
     def test_file_fingerprint_reads_exact_bytes(self):
         with tempfile.TemporaryDirectory() as directory:
