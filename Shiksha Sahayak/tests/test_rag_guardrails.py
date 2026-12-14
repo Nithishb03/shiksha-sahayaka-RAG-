@@ -548,6 +548,25 @@ class GenerateRAGCitationValidationTests(unittest.TestCase):
         self.assertEqual(result.rag_answer.citations, [])
         self.assertEqual(result.rag_answer.refusal_reason, "insufficient_context")
 
+    def test_gemini_rag_uses_json_mode_without_unsupported_provider_schema(self):
+        self._set_model_response(self._json.dumps({
+            "answer": "Photosynthesis converts sunlight into glucose.",
+            "citations": [{"chunk_id": "chunk-a1", "page": 2, "source": "biology.pdf"}],
+            "grounded": True,
+        }))
+
+        result = self.service.generate_rag(
+            user_query="What does photosynthesis do?",
+            retrieved_chunks=self.chunks,
+            session_id="session-json-mode",
+        )
+
+        self.assertTrue(result.rag_answer.grounded)
+        call = self.service._client.models.generate_content.call_args
+        config = call.kwargs["config"]
+        self.assertEqual(config.response_mime_type, "application/json")
+        self.assertIsNone(config.response_schema)
+
     def test_valid_response_returns_grounded_answer_and_trusted_citations(self):
         self._set_model_response(self._json.dumps({
             "answer": "**Photosynthesis** converts sunlight into glucose.",
