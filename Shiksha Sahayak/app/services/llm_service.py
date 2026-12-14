@@ -129,8 +129,16 @@ class LLMService:
             return "transient"
         return "non_retryable"
 
-    def _generate_with_fallback(self, model: str, contents, config):
-        """Skip cooling models, retry eligible alternatives, and record quota state."""
+    def _generate_with_fallback(
+        self, model: str, contents, config, *, retry_transient_fallback: bool = True
+    ):
+        """Retry eligible alternatives, optionally skipping retries for transient outages.
+
+        RAG uses the extractive, citation-preserving response when its first
+        provider request has a transient failure, so it must not wait for a
+        second model that is likely to be unavailable as well. Other callers
+        retain the normal fallback behavior.
+        """
         fallback_models = tuple(
             candidate for candidate in getattr(self.config, "LLM_FALLBACK_MODELS", ())
             if candidate and candidate != model
@@ -177,8 +185,7 @@ class LLMService:
                 category = self.classify_generation_error(exc)
                 logger.warning(
                     "Generation model %s failed (%s; category=%s)",
-                    candidate, type(exc).__name__, category,
-                )
+                    candidate, type(exc).__name__, category,                )
                 if category == "quota":
                     status = self._quota_manager.record_quota_error(candidate, exc)
                     logger.warning(
@@ -188,6 +195,8 @@ class LLMService:
                         status.quota_failures,
                     )
                 if category == "non_retryable":
+                    raise
+                if category == "transient" and not retry_transient_fallback:
                     raise
                 if index == len(available_models) - 1:
                     raise
@@ -357,14 +366,14 @@ class LLMService:
         if self._client is None:
             return LLMResult(text=refusal_text, rag_answer=refusal)
         try:
-            messages = self.prompt_manager.build_rag_messages(
-                user_query=user_query, chunks=retrieved_chunks
+            messages = self.prompt_manager.build_rag_messages(                user_query=user_query, chunks=retrieved_chunks
             )
             system_instruction = messages[0]["content"]
             user_content = messages[1]["content"]
             response = self._generate_with_fallback(
                 model=self.config.LLM_MODEL,
                 contents=user_content,
+                retry_transient_fallback=False,
                 config=types.GenerateContentConfig(
                     system_instruction=system_instruction,
                     temperature=0,
