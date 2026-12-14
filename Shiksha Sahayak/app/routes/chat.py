@@ -357,64 +357,83 @@ def _process_text_query(
     """Use grounded generation for explicit document questions; fail closed."""
     history = memory_service.get_conversation_history(session_id)
     citations = []
-    is_document_question = RAGService.is_document_query(user_text)
+    explicit_document_question = RAGService.is_document_query(user_text)
+    rag_service = None
+    chunks = []
 
-    if is_document_question:
+    # Always inspect this browser session's active index. Users should not need
+    # to repeat "PDF" or "document" in every follow-up question.
+    try:
+        rag_service = RAGService(
+            redis_client=getattr(memory_service, 'client', None),
+            session_id=session_id,
+        )
+        has_active_document = rag_service.vector_db is not None
+    except Exception:
+        current_app.logger.exception(
+            "Could not inspect active document index for session %s", session_id
+        )
+        has_active_document = False
+
+    should_try_document = explicit_document_question or has_active_document
+    if should_try_document and rag_service is not None:
         session_tag = hashlib.sha256(session_id.encode('utf-8')).hexdigest()[:12]
         current_app.logger.info(
-            "Document question received [session_tag=%s] session_cookie_present=%s overview=%s",
-            session_tag, 'session' in request.cookies,
+            "Document retrieval candidate [session_tag=%s] explicit_intent=%s "
+            "active_document=%s overview=%s",
+            session_tag, explicit_document_question, has_active_document,
             RAGService.is_document_overview_query(user_text),
         )
         try:
-            rag_service = RAGService(
-                redis_client=getattr(memory_service, 'client', None),
-                session_id=session_id,
-            )
             chunks = rag_service.retrieve(user_text)
-            vector_db = rag_service.vector_db
             vector_key_suffix = rag_service.vector_service.redis_key[-12:]
             current_app.logger.info(
-                "Document index loaded [session_tag=%s] redis_key_suffix=%s index_present=%s stored_chunks=%d retrieved_chunks=%d",
-                session_tag, vector_key_suffix, vector_db is not None,
-                len(getattr(vector_db, 'documents', []) or []), len(chunks),
+                "Document index loaded [session_tag=%s] redis_key_suffix=%s "
+                "index_present=%s stored_chunks=%d retrieved_chunks=%d",
+                session_tag, vector_key_suffix, has_active_document,
+                len(getattr(rag_service.vector_db, 'documents', []) or []),
+                len(chunks),
             )
         except Exception:
-            current_app.logger.exception("Document retrieval failed [%s]", session_id)
-            rag_service = None
+            current_app.logger.exception(
+                "Document retrieval failed [session_tag=%s]", session_tag
+            )
             chunks = []
-        if chunks:
-            llm_result = llm_service.generate_rag(
-                user_query=user_text, retrieved_chunks=chunks,
-                session_id=session_id,
-            )
-            rag_answer = getattr(llm_result, 'rag_answer', None)
-            current_app.logger.info(
-                "RAG retrieval completed [session: %s]: overview=%s chunk_count=%d "
-                "chunk_ids=%s",
-                session_id,
-                rag_service.is_document_overview_query(user_text),
-                len(chunks),
-                [chunk.get('chunk_id') for chunk in chunks[:10]],
-            )
-            if rag_answer and getattr(rag_answer, 'grounded', False):
-                citations = [
-                    citation.model_dump() if hasattr(citation, 'model_dump') else dict(citation)
-                    for citation in rag_answer.citations
-                ]
-            else:
-                llm_result.text = RAG_REFUSAL
+
+    if chunks:
+        llm_result = llm_service.generate_rag(
+            user_query=user_text, retrieved_chunks=chunks,
+            session_id=session_id,
+        )
+        rag_answer = getattr(llm_result, 'rag_answer', None)
+        current_app.logger.info(
+            "RAG retrieval completed [session_tag=%s]: overview=%s chunk_count=%d "
+            "chunk_ids=%s",
+            hashlib.sha256(session_id.encode('utf-8')).hexdigest()[:12],
+            RAGService.is_document_overview_query(user_text),
+            len(chunks),
+            [chunk.get('chunk_id') for chunk in chunks[:10]],
+        )
+        if rag_answer and getattr(rag_answer, 'grounded', False):
+            citations = [
+                citation.model_dump() if hasattr(citation, 'model_dump') else dict(citation)
+                for citation in rag_answer.citations
+            ]
         else:
-            current_app.logger.warning(
-                "Document retrieval returned no chunks [session_tag=%s] query_type=%s",
-                session_tag, 'overview' if RAGService.is_document_overview_query(user_text) else 'targeted',
-            )
-            llm_result = type("RefusalResult", (), {
-                "text": RAG_REFUSAL,
-                "prompt_tokens": 0, "cached_tokens": 0,
-                "cache_hit_rate": 0.0, "completion_tokens": 0,
-            })()
+            llm_result.text = RAG_REFUSAL
+    elif explicit_document_question:
+        current_app.logger.warning(
+            "Explicit document question returned no chunks [session_tag=%s]",
+            hashlib.sha256(session_id.encode('utf-8')).hexdigest()[:12],
+        )
+        llm_result = type("RefusalResult", (), {
+            "text": RAG_REFUSAL,
+            "prompt_tokens": 0, "cached_tokens": 0,
+            "cache_hit_rate": 0.0, "completion_tokens": 0,
+        })()
     else:
+        # No evidence in the active PDF for a general question: preserve normal
+        # assistant behavior instead of forcing an irrelevant document refusal.
         llm_result = llm_service.generate(
             user_query=user_text,
             conversation_history=history,
