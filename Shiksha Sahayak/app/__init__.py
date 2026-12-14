@@ -92,4 +92,14 @@ def initialize_services(app: Flask) -> None:
     from app.services.tts_service import TTSService
     from app.services.prompt_manager import PromptManager
 
+    # Initialize Redis-backed memory first so quota tracking can reuse its client.
+    app.memory_service = MemoryService()
+    app.llm_service = LLMService(redis_client=app.memory_service.client)
+    app.stt_service = STTService()
+    app.tts_service = TTSService()
+    app.prompt_manager = PromptManager()
+
+    # RAG indexes are loaded per browser session in the request handler.
+    # A process-global RAG service would allow users to overwrite each other's
+    # active document context, so no shared RAG instance is attached here.
     app.logger.info("All services initialized successfully.")
