@@ -93,10 +93,19 @@ class LocalVectorDB:
     @staticmethod
     def _tokens(text: str):
         """Normalize searchable terms and remove English stop words."""
-        return [
-            token for token in re.findall(r"[a-z0-9]+", (text or "").lower())
-            if len(token) > 1 and token not in ENGLISH_STOP_WORDS
-        ]
+        tokens = re.findall(r"[a-z0-9]+", (text or "").lower())
+        normalized = []
+        for token in tokens:
+            if len(token) <= 1 or token in ENGLISH_STOP_WORDS:
+                continue
+            # Small deterministic normalization handles common singular/plural
+            # mismatches without introducing a heavyweight NLP dependency.
+            if len(token) > 4 and token.endswith("ies"):
+                token = token[:-3] + "y"
+            elif len(token) > 4 and token.endswith("s") and not token.endswith("ss"):
+                token = token[:-1]
+            normalized.append(token)
+        return normalized
 
     def _bm25_rank(self, query: str, limit: int):
         """Rank stored chunks with a dependency-free BM25 keyword retriever."""
