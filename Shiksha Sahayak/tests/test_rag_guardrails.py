@@ -67,7 +67,22 @@ class RetrievalGuardrailTests(unittest.TestCase):
         self.assertTrue(RAGService.is_document_overview_query("this pdf about what ?"))
         self.assertTrue(RAGService.is_document_overview_query("What is this document about?"))
         self.assertTrue(RAGService.is_document_overview_query("Give me an overview"))
+        self.assertTrue(RAGService.is_document_overview_query("what sithe pdf about"))
+        self.assertTrue(RAGService.is_document_overview_query("what this pdf about"))
+        self.assertTrue(RAGService.is_document_overview_query("explain about pdf"))
         self.assertFalse(RAGService.is_document_overview_query("What does photosynthesis do?"))
+        # A question about a specific subject must use relevance retrieval,
+        # not the whole-document overview shortcut.
+        self.assertFalse(
+            RAGService.is_document_overview_query(
+                "What does the uploaded PDF say about gravitational acceleration?"
+            )
+        )
+        self.assertFalse(
+            RAGService.is_document_overview_query(
+                "What is this PDF about photosynthesis?"
+            )
+        )
 
     def test_document_overview_retrieves_stored_chunks_without_keyword_overlap(self):
         db = SimpleNamespace(
@@ -85,7 +100,7 @@ class RetrievalGuardrailTests(unittest.TestCase):
             similarity_search=lambda **kwargs: [],
         )
         service = RAGService(vector_db=db)
-        hits = service.retrieve("this pdf is about what?")
+        hits = service.retrieve("what sithe pdf about")
         self.assertEqual(len(hits), 2)
         self.assertEqual(hits[0]["source"], "shadowfax.pdf")
         self.assertIn("campus intern hiring", hits[0]["page_content"].lower())

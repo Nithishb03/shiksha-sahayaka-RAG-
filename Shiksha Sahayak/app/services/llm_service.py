@@ -335,8 +335,29 @@ class LLMService:
             answer = self._parse_rag_answer(response.text or "")
             allowed = {chunk["chunk_id"]: chunk for chunk in retrieved_chunks}
             citation_ids = [citation.chunk_id for citation in answer.citations]
-            if (not answer.grounded or not citation_ids
-                    or any(item not in allowed for item in citation_ids)):
+            unknown_citation_ids = [
+                item for item in citation_ids if item not in allowed
+            ]
+            if not answer.grounded or not citation_ids or unknown_citation_ids:
+                rejection_reasons = []
+                if not answer.grounded:
+                    rejection_reasons.append("model_marked_ungrounded")
+                if not citation_ids:
+                    rejection_reasons.append("missing_citations")
+                if unknown_citation_ids:
+                    rejection_reasons.append("unknown_citation_ids")
+                logger.warning(
+                    "RAG answer refused [session: %s]: reasons=%s "
+                    "model_grounded=%s refusal_reason=%s citation_ids=%s "
+                    "unknown_citation_ids=%s retrieved_chunk_ids=%s",
+                    session_id,
+                    ",".join(rejection_reasons),
+                    answer.grounded,
+                    answer.refusal_reason,
+                    citation_ids[:10],
+                    unknown_citation_ids[:10],
+                    list(allowed.keys())[:10],
+                )
                 return LLMResult(text=refusal_text, rag_answer=refusal)
             # Rebuild citation metadata from retrieved chunks; never trust model-
             # generated page numbers or source names.
