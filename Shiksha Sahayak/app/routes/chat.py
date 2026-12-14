@@ -163,20 +163,15 @@ def chat():
                 image_b64 = base64.b64encode(image_data).decode('utf-8')
                 mime_type = _get_mime_type(image_file.filename)
 
-                # Generate vision response. If notes are indexed, add retrieved
-                # context to the image question so image chat can use RAG too.
+                # This multimodal path cannot validate document citations.
+                # Refuse document-specific image questions instead of answering
+                # them without grounding.
                 rag_service = getattr(current_app, 'rag_service', None)
-                if rag_service:
-                    try:
-                        augmented_text = rag_service.get_answer(text)
-                        if augmented_text:
-                            text = (
-                                "Use the uploaded-notes context below when it "
-                                "helps answer this image question.\n\n"
-                                f"{augmented_text}"
-                            )
-                    except Exception:
-                        logger.exception("Image RAG lookup failed [%s]", session_id)
+                if rag_service and rag_service.is_document_query(text):
+                    return jsonify({
+                        'text': getattr(rag_service, 'REFUSAL', RAG_REFUSAL),
+                        'citations': [],
+                    }), 422
 
                 llm_result = llm_service.generate_with_image(
                     user_query=text,
