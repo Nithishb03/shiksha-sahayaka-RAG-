@@ -25,12 +25,21 @@ def _resolve_environment() -> str:
 def _build_env_values() -> dict:
     environment = _resolve_environment()
     is_prod = environment == 'production'
+    is_hosted = bool(
+        os.getenv('VERCEL') or os.getenv('RENDER') or os.getenv('RENDER_SERVICE_ID')
+    )
+    # Hosted serverless/container deployments must never honor a local vector
+    # backend override: local files are ephemeral and invisible to other workers.
+    vector_store_backend = (
+        'redis' if is_hosted
+        else (os.getenv('VECTOR_STORE_BACKEND') or ('redis' if is_prod else 'local')).strip().lower()
+    )
     return {
         'ENVIRONMENT': environment,
         'SECRET_KEY': os.getenv('FLASK_SECRET_KEY') or (None if is_prod else secrets.token_urlsafe(32)),
         'DEBUG': False if is_prod else os.getenv('FLASK_DEBUG', 'false').strip().lower() in {'1', 'true', 'yes', 'on'},
         'MAX_PDF_SIZE': int(os.getenv('MAX_PDF_SIZE', str(16 * 1024 * 1024))),
-        'VECTOR_STORE_BACKEND': (os.getenv('VECTOR_STORE_BACKEND') or ('redis' if is_prod else 'local')).strip().lower(),
+        'VECTOR_STORE_BACKEND': vector_store_backend,
         'VECTOR_STORE_REDIS_KEY': os.getenv('VECTOR_STORE_REDIS_KEY', 'shiksha_sahayaka:vector_store:v1'),
         'VECTOR_STORE_MAX_BYTES': int(os.getenv('VECTOR_STORE_MAX_BYTES', str(8 * 1024 * 1024))),
         'VECTOR_STORE_REDIS_TTL': int(os.getenv('VECTOR_STORE_REDIS_TTL', '86400')),
