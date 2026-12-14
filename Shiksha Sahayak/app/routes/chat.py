@@ -17,6 +17,7 @@ from flask import (
 from werkzeug.utils import secure_filename
 
 from app.config import AppConfig
+from app.services.rag_service import RAGService
 
 logger = logging.getLogger(__name__)
 RAG_REFUSAL = 'I could not verify an answer from the uploaded document.'
@@ -168,7 +169,7 @@ def chat():
                 # Refuse document-specific image questions instead of answering
                 # them without grounding.
                 rag_service = getattr(current_app, 'rag_service', None)
-                if rag_service and rag_service.is_document_query(text):
+                if RAGService.is_document_query(text):
                     return jsonify({
                         'text': getattr(rag_service, 'REFUSAL', RAG_REFUSAL),
                         'citations': [],
@@ -353,16 +354,18 @@ def _process_text_query(
     history = memory_service.get_conversation_history(session_id)
     rag_service = getattr(current_app, 'rag_service', None)
     citations = []
-    is_document_question = bool(
-        rag_service and rag_service.is_document_query(user_text)
-    )
+    is_document_question = RAGService.is_document_query(user_text)
 
     if is_document_question:
-        try:
-            chunks = rag_service.retrieve(user_text)
-        except Exception:
-            current_app.logger.exception("Document retrieval failed [%s]", session_id)
+        if rag_service is None:
             chunks = []
+        else:
+            try:
+                chunks = rag_service.retrieve(user_text)
+            except Exception:
+                current_app.logger.exception("Document retrieval failed [%s]", session_id)
+                chunks = []
+        if chunks:
         if chunks:
             llm_result = llm_service.generate_rag(
                 user_query=user_text, retrieved_chunks=chunks,
