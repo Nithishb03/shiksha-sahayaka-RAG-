@@ -755,6 +755,38 @@ class GenerateRAGCitationValidationTests(unittest.TestCase):
         self.assertEqual(citation.page, 3)
         self.assertEqual(citation.source, "biology.pdf")
 
+    def test_transient_gemini_outage_returns_retrieved_excerpts_with_citations(self):
+        class ProviderUnavailable(Exception):
+            code = 503
+
+        with patch.object(
+            self.service,
+            "_generate_with_fallback",
+            side_effect=ProviderUnavailable("503 UNAVAILABLE"),
+        ):
+            result = self.service.generate_rag(
+                user_query="What does photosynthesis do?",
+                retrieved_chunks=self.chunks,
+                session_id="session-provider-outage",
+            )
+
+        self.assertTrue(result.rag_answer.grounded)
+        self.assertIn("temporarily unavailable", result.text)
+        self.assertIn(self.chunks[0]["page_content"], result.text)
+        self.assertIn(self.chunks[1]["page_content"], result.text)
+        self.assertEqual(
+            [citation.chunk_id for citation in result.rag_answer.citations],
+            ["chunk-a1", "chunk-a2"],
+        )
+        self.assertEqual(
+            [citation.page for citation in result.rag_answer.citations],
+            [2, 3],
+        )
+        self.assertEqual(
+            [citation.source for citation in result.rag_answer.citations],
+            ["biology.pdf", "biology.pdf"],
+        )
+
     def test_loaded_pdf_uses_one_based_pages_through_retrieval_and_citations(self):
         import os
         import tempfile
