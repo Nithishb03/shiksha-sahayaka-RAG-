@@ -57,11 +57,13 @@ class FakeRedis:
 class RetrievalGuardrailTests(unittest.TestCase):
     def test_document_intent_is_detected(self):
         self.assertTrue(RAGService.is_document_query("Summarize the uploaded PDF"))
+        self.assertTrue(RAGService.is_document_query("this pdf about what ?"))
         self.assertTrue(RAGService.is_document_query("What does page 4 say?"))
         self.assertFalse(RAGService.is_document_query("Explain photosynthesis"))
 
     def test_document_overview_intent_is_detected(self):
         self.assertTrue(RAGService.is_document_overview_query("this pdf is about what?"))
+        self.assertTrue(RAGService.is_document_overview_query("this pdf about what ?"))
         self.assertTrue(RAGService.is_document_overview_query("What is this document about?"))
         self.assertTrue(RAGService.is_document_overview_query("Give me an overview"))
         self.assertFalse(RAGService.is_document_overview_query("What does photosynthesis do?"))
