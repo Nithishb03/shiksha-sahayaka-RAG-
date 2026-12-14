@@ -5,6 +5,7 @@ Redis-backed memory, and LLM processing.
 """
 
 import base64
+import hashlib
 import logging
 import os
 import tempfile
@@ -276,6 +277,7 @@ def ingest_documents():
         from app.services.vector_store_service import VectorStoreService
 
         session_id = _get_session_id()
+        session_tag = hashlib.sha256(session_id.encode('utf-8')).hexdigest()[:12]
         vector_service = VectorStoreService(
             redis_client=getattr(current_app.memory_service, 'client', None),
             session_id=session_id,
@@ -292,9 +294,19 @@ def ingest_documents():
                 source_fingerprint=source_fingerprint,
             )
         if vector_db is None:
+            current_app.logger.warning(
+                "PDF index unavailable after ingest [session_tag=%s] redis_key_suffix=%s",
+                session_tag, vector_service.redis_key[-12:],
+            )
             return jsonify({
                 'error': 'No readable text was found in this PDF. Scanned PDFs require OCR before upload.'
             }), 400
+
+        current_app.logger.info(
+            "PDF index persisted [session_tag=%s] redis_key_suffix=%s chunks=%d duplicate=%s",
+            session_tag, vector_service.redis_key[-12:],
+            len(vector_db.documents), vector_db.ingestion_skipped,
+        )
 
         # The index is already persisted under this session's isolated key.
         # Do not attach a mutable, process-global RAG service to the Flask app.
@@ -348,12 +360,25 @@ def _process_text_query(
     is_document_question = RAGService.is_document_query(user_text)
 
     if is_document_question:
+        session_tag = hashlib.sha256(session_id.encode('utf-8')).hexdigest()[:12]
+        current_app.logger.info(
+            "Document question received [session_tag=%s] session_cookie_present=%s overview=%s",
+            session_tag, 'session' in request.cookies,
+            RAGService.is_document_overview_query(user_text),
+        )
         try:
             rag_service = RAGService(
                 redis_client=getattr(memory_service, 'client', None),
                 session_id=session_id,
             )
             chunks = rag_service.retrieve(user_text)
+            vector_db = rag_service.vector_db
+            vector_key_suffix = rag_service.vector_service.redis_key[-12:]
+            current_app.logger.info(
+                "Document index loaded [session_tag=%s] redis_key_suffix=%s index_present=%s stored_chunks=%d retrieved_chunks=%d",
+                session_tag, vector_key_suffix, vector_db is not None,
+                len(getattr(vector_db, 'documents', []) or []), len(chunks),
+            )
         except Exception:
             current_app.logger.exception("Document retrieval failed [%s]", session_id)
             rag_service = None
@@ -380,6 +405,10 @@ def _process_text_query(
             else:
                 llm_result.text = RAG_REFUSAL
         else:
+            current_app.logger.warning(
+                "Document retrieval returned no chunks [session_tag=%s] query_type=%s",
+                session_tag, 'overview' if RAGService.is_document_overview_query(user_text) else 'targeted',
+            )
             llm_result = type("RefusalResult", (), {
                 "text": RAG_REFUSAL,
                 "prompt_tokens": 0, "cached_tokens": 0,
