@@ -113,14 +113,18 @@ class VectorStoreService:
 
     _write_lock = threading.Lock()
 
-    def __init__(self, redis_client=None):
+    def __init__(self, redis_client=None, session_id=None):
         from app.config import AppConfig
         self.backend = getattr(AppConfig, "VECTOR_STORE_BACKEND", "local")
         self.redis_client = redis_client
-        self.redis_key = getattr(AppConfig, "VECTOR_STORE_REDIS_KEY", "shiksha_sahayaka:vector_store:v1")
+        # Every browser session receives an isolated index. Hash the opaque
+        # session identifier so it is never exposed in Redis keys or file paths.
+        scope = hashlib.sha256(str(session_id or "default").encode("utf-8")).hexdigest()
+        base_key = getattr(AppConfig, "VECTOR_STORE_REDIS_KEY", "shiksha_sahayaka:vector_store:v1")
+        self.redis_key = f"{base_key}:{scope}"
         self.max_payload_bytes = int(getattr(AppConfig, "VECTOR_STORE_MAX_BYTES", 8 * 1024 * 1024))
         self.persist_directory = os.getenv("CHROMA_PERSIST_DIRECTORY", "./chroma_db")
-        self.store_path = Path(self.persist_directory) / "tfidf_store.pkl"
+        self.store_path = Path(self.persist_directory) / f"tfidf_store-{scope}.pkl"
         if self.backend not in {"local", "redis"}:
             raise ValueError("VECTOR_STORE_BACKEND must be 'local' or 'redis'.")
 
