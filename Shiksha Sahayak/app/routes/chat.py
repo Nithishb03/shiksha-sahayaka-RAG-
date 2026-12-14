@@ -288,7 +288,13 @@ def ingest_documents():
         )
         if vector_db is None:
             docs = DocumentLoaderService.load_single_pdf(upload_path)
-            chunks = TextSplitterService.chunk_documents(docs)
+            extracted_pages = sum(
+                1 for doc in docs if str(getattr(doc, "page_content", "")).strip()
+            )
+            total_pages = len(docs)
+            chunks = TextSplitterService.chunk_documents(
+                [doc for doc in docs if str(getattr(doc, "page_content", "")).strip()]
+            )
             vector_db = vector_service.create_and_save_db(
                 chunks, document_name=original_name,
                 source_fingerprint=source_fingerprint,
@@ -314,6 +320,13 @@ def ingest_documents():
         return jsonify({
             'status': 'ok', 'count': len(vector_db.documents),
             'document': original_name, 'duplicate': vector_db.ingestion_skipped,
+            'pages': locals().get('total_pages', len(vector_db.documents)),
+            'extracted_pages': locals().get('extracted_pages', len(vector_db.documents)),
+            'chunks': len(vector_db.documents),
+            'extraction_warning': (
+                f"Text was extracted from {extracted_pages} of {total_pages} pages."
+                if 'total_pages' in locals() and extracted_pages < total_pages else None
+            ),
         })
     except Exception:
         current_app.logger.exception('PDF ingestion failed')
