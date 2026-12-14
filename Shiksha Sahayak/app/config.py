@@ -11,12 +11,14 @@ from typing import Optional
 
 
 def _resolve_environment() -> str:
-    """Resolve runtime environment across local, Vercel, Render, and Docker."""
+    """Resolve hosted platforms as production, even if FLASK_ENV is misconfigured."""
+    # Deployment platform signals take precedence: allowing FLASK_ENV=development
+    # on Vercel would silently select ephemeral local vector storage.
+    if os.getenv('VERCEL') or os.getenv('RENDER') or os.getenv('RENDER_SERVICE_ID'):
+        return 'production'
     explicit = os.getenv('FLASK_ENV')
     if explicit and explicit.strip():
         return explicit.strip().lower()
-    if os.getenv('VERCEL') or os.getenv('RENDER') or os.getenv('RENDER_SERVICE_ID'):
-        return 'production'
     return 'development'
 
 
