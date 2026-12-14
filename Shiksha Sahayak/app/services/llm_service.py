@@ -53,8 +53,8 @@ class LLMResult:
 class LLMService:
     """Generate text and multimodal responses through the Google Gen AI SDK."""
 
-    def __init__(self, redis_client=None) -> None:
-        self.config = AppConfig
+    def __init__(self, redis_client=None, config=None) -> None:
+        self.config = config if config is not None else AppConfig
         self.prompt_manager = PromptManager()
         self._client = self._create_client()
         self._quota_manager = ModelQuotaManager(
@@ -251,25 +251,22 @@ class LLMService:
         retrieved_chunks: List[Dict],
         session_id: Optional[str] = None,
     ) -> LLMResult:
-        """Generate schema-constrained JSON; invalid output always fails closed."""
-        if RAGAnswer is None:
-            return LLMResult(text="Document-grounded answers are not available in this version.")
+        """Generate a grounded answer and reject unknown or missing citations."""
+        refusal_text = "I couldn't verify an answer from the uploaded document. Please check that the relevant information is present in the document."
+        if RAGAnswer is None or not retrieved_chunks:
+            return LLMResult(text=refusal_text)
         refusal = RAGAnswer(
-            answer="I couldn't verify an answer from the uploaded documents.",
-            citations=[], grounded=False, refusal_reason="model_unavailable",
+            answer=refusal_text, citations=[], grounded=False,
+            refusal_reason="insufficient_context",
         )
         if self._client is None:
-            return LLMResult(text=refusal.answer, rag_answer=refusal)
+            return LLMResult(text=refusal_text, rag_answer=refusal)
         try:
             messages = self.prompt_manager.build_rag_messages(
                 user_query=user_query, chunks=retrieved_chunks
             )
-            system_instruction = next(
-                (m["content"] for m in messages if m.get("role") == "system"), None
-            )
-            user_content = next(
-                (m["content"] for m in messages if m.get("role") == "user"), ""
-            )
+            system_instruction = messages[0]["content"]
+            user_content = messages[1]["content"]
             response = self._generate_with_fallback(
                 model=self.config.LLM_MODEL,
                 contents=user_content,
@@ -282,9 +279,24 @@ class LLMService:
                 ),
             )
             answer = RAGAnswer.model_validate_json(response.text or "")
+            allowed = {chunk["chunk_id"]: chunk for chunk in retrieved_chunks}
+            citation_ids = [citation.chunk_id for citation in answer.citations]
+            if (not answer.grounded or not citation_ids
+                    or any(item not in allowed for item in citation_ids)):
+                return LLMResult(text=refusal_text, rag_answer=refusal)
+            # Rebuild citation metadata from retrieved chunks; never trust model-
+            # generated page numbers or source names.
+            answer.citations = [
+                type(answer.citations[0])(
+                    chunk_id=chunk_id,
+                    page=allowed[chunk_id].get("page"),
+                    source=allowed[chunk_id].get("source"),
+                )
+                for chunk_id in dict.fromkeys(citation_ids)
+            ]
             prompt, cached, completion = self._usage(response)
             return LLMResult(
-                text=answer.answer,
+                text=strip_markdown(answer.answer),
                 prompt_tokens=prompt,
                 cached_tokens=cached,
                 completion_tokens=completion,
@@ -295,7 +307,7 @@ class LLMService:
                 "Gemini RAG response rejected [session: %s] (%s)",
                 session_id, type(exc).__name__,
             )
-            return LLMResult(text=refusal.answer, rag_answer=refusal)
+            return LLMResult(text=refusal_text, rag_answer=refusal)
 
     @property
     def client(self):

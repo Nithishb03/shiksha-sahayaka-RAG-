@@ -6,9 +6,12 @@ an existing fitted index instead of rebuilding it.
 
 import hashlib
 import logging
+import json
+import numpy as np
 import os
 import pickle
 import threading
+import uuid
 from collections import OrderedDict
 from pathlib import Path
 from types import SimpleNamespace
@@ -111,13 +114,44 @@ class VectorStoreService:
 
     _write_lock = threading.Lock()
 
-    def __init__(self):
+    def __init__(self, redis_client=None, session_id=None, redis_ttl_seconds=None):
+        from app.config import AppConfig
+        self.backend = getattr(AppConfig, "VECTOR_STORE_BACKEND", "local")
+        self.redis_client = redis_client
+        # Every browser session receives an isolated index. Hash the opaque
+        # session identifier so it is never exposed in Redis keys or file paths.
+        # Empty or missing session IDs receive a unique ephemeral scope so they
+        # never accidentally share a document index.
+        normalized_session = (
+            session_id.strip()
+            if isinstance(session_id, str)
+            else ("" if session_id is None else str(session_id).strip())
+        )
+        raw_scope = normalized_session or f"ephemeral:{uuid.uuid4().hex}"
+        scope = hashlib.sha256(raw_scope.encode("utf-8")).hexdigest()
+        base_key = getattr(AppConfig, "VECTOR_STORE_REDIS_KEY", "shiksha_sahayaka:vector_store:v1")
+        self.redis_key = f"{base_key}:{scope}"
+        self.max_payload_bytes = int(getattr(AppConfig, "VECTOR_STORE_MAX_BYTES", 8 * 1024 * 1024))
+        configured_ttl = (
+            getattr(AppConfig, "VECTOR_STORE_REDIS_TTL", 86400)
+            if redis_ttl_seconds is None
+            else redis_ttl_seconds
+        )
+        self.redis_ttl_seconds = int(configured_ttl)
+        if self.redis_ttl_seconds <= 0:
+            raise ValueError("VECTOR_STORE_REDIS_TTL must be a positive integer.")
         self.persist_directory = os.getenv("CHROMA_PERSIST_DIRECTORY", "./chroma_db")
-        self.store_path = Path(self.persist_directory) / "tfidf_store.pkl"
+        self.store_path = Path(self.persist_directory) / f"tfidf_store-{scope}.pkl"
+        if self.backend not in {"local", "redis"}:
+            raise ValueError("VECTOR_STORE_BACKEND must be 'local' or 'redis'.")
 
     def clear_store(self) -> None:
         """Remove the persisted store so stale document context cannot be reused."""
-        if self.store_path.exists():
+        if self.backend == "redis":
+            if self.redis_client is None:
+                raise RuntimeError("Redis is required for persistent vector storage.")
+            self.redis_client.delete(self.redis_key)
+        elif self.store_path.exists():
             self.store_path.unlink()
 
     @staticmethod
@@ -131,8 +165,46 @@ class VectorStoreService:
             if getattr(chunk, "page_content", "").strip()
         ]
 
+    def _redis_payload(self, vector_db, collection_name):
+        vectorizer = vector_db.vectorizer
+        payload = {
+            "version": 1,
+            "documents": vector_db.documents,
+            "vocabulary": vectorizer.vocabulary_,
+            "idf": vectorizer.idf_.tolist(),
+            "document_name": vector_db.document_name,
+            "content_fingerprint": vector_db.content_fingerprint,
+            "source_fingerprint": vector_db.source_fingerprint,
+            "collection_name": collection_name,
+            "vectorizer": {
+                "stop_words": "english",
+                "ngram_range": list(vectorizer.ngram_range),
+                "lowercase": vectorizer.lowercase,
+                "norm": vectorizer.norm,
+                "use_idf": vectorizer.use_idf,
+                "smooth_idf": vectorizer.smooth_idf,
+                "sublinear_tf": vectorizer.sublinear_tf,
+            },
+        }
+        encoded = json.dumps(payload, separators=(",", ":"), ensure_ascii=False)
+        if len(encoded.encode("utf-8")) > self.max_payload_bytes:
+            raise ValueError("Vector index exceeds VECTOR_STORE_MAX_BYTES.")
+        return encoded
+
     def _write_store(self, vector_db, collection_name):
-        """Atomically replace the persisted index after it is fully serialized."""
+        """Persist atomically locally or as one bounded, expiring Redis value."""
+        if self.backend == "redis":
+            if self.redis_client is None:
+                raise RuntimeError("Redis is required for persistent vector storage.")
+            payload = self._redis_payload(vector_db, collection_name)
+            written = self.redis_client.set(
+                self.redis_key,
+                payload,
+                ex=self.redis_ttl_seconds,
+            )
+            if written is False:
+                raise RuntimeError("Redis failed to persist vector storage.")
+            return
         Path(self.persist_directory).mkdir(parents=True, exist_ok=True)
         temporary_path = self.store_path.with_suffix(self.store_path.suffix + ".tmp")
         payload = {
@@ -233,23 +305,38 @@ class VectorStoreService:
         return vector_db
 
     def load_existing_db(self, collection_name: str = "shiksha_notes"):
-        """Load an existing local vector database, including legacy pickle files."""
-        if not self.store_path.exists():
-            logger.info("No existing local vector store found yet.")
-            return None
+        """Load a local legacy pickle or a safe JSON Redis representation."""
+        if self.backend == "redis":
+            if self.redis_client is None:
+                logger.warning("Redis unavailable; persistent vector index cannot be loaded.")
+                return None
+            raw = self.redis_client.get(self.redis_key)
+            if not raw:
+                return None
+            data = json.loads(raw)
+            if data.get("version") != 1:
+                raise ValueError("Unsupported Redis vector-store format.")
+            params = dict(data["vectorizer"])
+            params["ngram_range"] = tuple(params["ngram_range"])
+            vectorizer = TfidfVectorizer(vocabulary=data["vocabulary"], **params)
+            vectorizer.vocabulary_ = data["vocabulary"]
+            vectorizer.fixed_vocabulary_ = True
+            vectorizer.idf_ = np.asarray(data["idf"], dtype=float)
+            documents = data["documents"]
+            matrix = vectorizer.transform([item["page_content"] for item in documents])
+        else:
+            if not self.store_path.exists():
+                logger.info("No existing local vector store found yet.")
+                return None
+            with self.store_path.open("rb") as store_file:
+                data = pickle.load(store_file)
+            documents = data["documents"]
+            vectorizer = data["vectorizer"]
+            matrix = data["matrix"]
 
-        with self.store_path.open("rb") as store_file:
-            data = pickle.load(store_file)
-
-        documents = data["documents"]
-        # Older stores do not contain a fingerprint. Compute it in memory so
-        # they participate in duplicate detection without requiring migration.
         fingerprint = data.get("content_fingerprint") or _content_fingerprint(documents)
         return LocalVectorDB(
-            documents,
-            data["vectorizer"],
-            data["matrix"],
-            data.get("document_name"),
+            documents, vectorizer, matrix, data.get("document_name"),
             content_fingerprint=fingerprint,
             source_fingerprint=data.get("source_fingerprint"),
         )

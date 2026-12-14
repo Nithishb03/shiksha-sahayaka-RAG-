@@ -5,7 +5,45 @@ the principle of single responsibility and enabling easy testing.
 """
 
 import os
+import secrets
+from types import SimpleNamespace
 from typing import Optional
+
+
+def _resolve_environment() -> str:
+    """Resolve runtime environment across local, Vercel, Render, and Docker."""
+    explicit = os.getenv('FLASK_ENV')
+    if explicit and explicit.strip():
+        return explicit.strip().lower()
+    if os.getenv('VERCEL') or os.getenv('RENDER') or os.getenv('RENDER_SERVICE_ID'):
+        return 'production'
+    return 'development'
+
+
+def _build_env_values() -> dict:
+    environment = _resolve_environment()
+    is_prod = environment == 'production'
+    return {
+        'ENVIRONMENT': environment,
+        'SECRET_KEY': os.getenv('FLASK_SECRET_KEY') or (None if is_prod else secrets.token_urlsafe(32)),
+        'DEBUG': False if is_prod else os.getenv('FLASK_DEBUG', 'false').strip().lower() in {'1', 'true', 'yes', 'on'},
+        'MAX_PDF_SIZE': int(os.getenv('MAX_PDF_SIZE', str(16 * 1024 * 1024))),
+        'VECTOR_STORE_BACKEND': (os.getenv('VECTOR_STORE_BACKEND') or ('redis' if is_prod else 'local')).strip().lower(),
+        'VECTOR_STORE_REDIS_KEY': os.getenv('VECTOR_STORE_REDIS_KEY', 'shiksha_sahayaka:vector_store:v1'),
+        'VECTOR_STORE_MAX_BYTES': int(os.getenv('VECTOR_STORE_MAX_BYTES', str(8 * 1024 * 1024))),
+        'VECTOR_STORE_REDIS_TTL': int(os.getenv('VECTOR_STORE_REDIS_TTL', '86400')),
+        'REDIS_URL': os.getenv('REDIS_URL') or None,
+        'REDIS_HOST': os.getenv('REDIS_HOST') or (None if is_prod else 'localhost'),
+        'REDIS_PORT': int(os.getenv('REDIS_PORT', '6379')),
+        'REDIS_USERNAME': os.getenv('REDIS_USERNAME') or None,
+        'REDIS_PASSWORD': os.getenv('REDIS_PASSWORD') or None,
+        'REDIS_SSL': os.getenv('REDIS_SSL', 'true').strip().lower() == 'true',
+        'REDIS_SESSION_TTL': int(os.getenv('REDIS_SESSION_TTL', '3600')),
+        'GEMINI_API_KEY': os.getenv('GEMINI_API_KEY'),
+    }
+
+
+_INITIAL_ENV = _build_env_values()
 
 
 class AppConfig:
@@ -16,8 +54,14 @@ class AppConfig:
     """
 
     # Flask
-    SECRET_KEY: str = os.getenv('FLASK_SECRET_KEY', 'dev-secret-key-change-in-production')
-    DEBUG: bool = os.getenv('FLASK_DEBUG', 'true').lower() == 'true'
+    ENVIRONMENT: str = _INITIAL_ENV['ENVIRONMENT']
+    SECRET_KEY: Optional[str] = _INITIAL_ENV['SECRET_KEY']
+    DEBUG: bool = _INITIAL_ENV['DEBUG']
+    MAX_PDF_SIZE: int = _INITIAL_ENV['MAX_PDF_SIZE']
+    VECTOR_STORE_BACKEND: str = _INITIAL_ENV['VECTOR_STORE_BACKEND']
+    VECTOR_STORE_REDIS_KEY: str = _INITIAL_ENV['VECTOR_STORE_REDIS_KEY']
+    VECTOR_STORE_MAX_BYTES: int = _INITIAL_ENV['VECTOR_STORE_MAX_BYTES']
+    VECTOR_STORE_REDIS_TTL: int = _INITIAL_ENV['VECTOR_STORE_REDIS_TTL']
 
     # File uploads
     UPLOAD_FOLDER: str = os.getenv('UPLOAD_FOLDER', os.path.join(os.path.dirname(os.path.dirname(__file__)), 'uploads'))
@@ -26,7 +70,7 @@ class AppConfig:
     ALLOWED_AUDIO_EXTENSIONS: set = {'webm', 'wav', 'mp3', 'ogg', 'm4a', 'mp4'}
 
     # Google Gemini
-    GEMINI_API_KEY: Optional[str] = os.getenv('GEMINI_API_KEY')
+    GEMINI_API_KEY: Optional[str] = _INITIAL_ENV['GEMINI_API_KEY']
     LLM_MODEL: str = os.getenv('LLM_MODEL', 'gemini-3.8-flash')
     LLM_FALLBACK_MODELS: tuple = tuple(
         model.strip()
@@ -61,13 +105,13 @@ class AppConfig:
     MAX_IMAGE_SIZE: int = 3 * 1024 * 1024
 
     # Redis (Session Memory)
-    REDIS_URL: Optional[str] = os.getenv('REDIS_URL') or None
-    REDIS_HOST: str = os.getenv('REDIS_HOST', 'localhost')
-    REDIS_PORT: int = int(os.getenv('REDIS_PORT', '6379'))
-    REDIS_USERNAME: Optional[str] = os.getenv('REDIS_USERNAME') or None
-    REDIS_PASSWORD: Optional[str] = os.getenv('REDIS_PASSWORD') or None
-    REDIS_SSL: bool = os.getenv('REDIS_SSL', 'true').lower() == 'true'
-    REDIS_SESSION_TTL: int = int(os.getenv('REDIS_SESSION_TTL', '3600'))  # 1 hour
+    REDIS_URL: Optional[str] = _INITIAL_ENV['REDIS_URL']
+    REDIS_HOST: Optional[str] = _INITIAL_ENV['REDIS_HOST']
+    REDIS_PORT: int = _INITIAL_ENV['REDIS_PORT']
+    REDIS_USERNAME: Optional[str] = _INITIAL_ENV['REDIS_USERNAME']
+    REDIS_PASSWORD: Optional[str] = _INITIAL_ENV['REDIS_PASSWORD']
+    REDIS_SSL: bool = _INITIAL_ENV['REDIS_SSL']
+    REDIS_SESSION_TTL: int = _INITIAL_ENV['REDIS_SESSION_TTL']  # 1 hour
     REDIS_QUOTA_KEY_PREFIX: str = os.getenv(
         'REDIS_QUOTA_KEY_PREFIX', 'shiksha_sahayaka:model_quota:'
     )
@@ -83,3 +127,14 @@ class AppConfig:
 
     # Logging
     LOG_LEVEL: str = os.getenv('LOG_LEVEL', 'INFO')
+
+    @classmethod
+    def from_env(cls):
+        """Return a fresh configuration snapshot from the current environment."""
+        values = {
+            name: getattr(cls, name)
+            for name in dir(cls)
+            if name.isupper() and not name.startswith('_')
+        }
+        values.update(_build_env_values())
+        return SimpleNamespace(**values)

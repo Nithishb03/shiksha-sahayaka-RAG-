@@ -8,7 +8,8 @@ import json
 import logging
 import threading
 import time
-from typing import Dict, List, Optional
+from collections.abc import Mapping
+from typing import Any, Dict, List, Optional
 
 import redis
 from redis import Redis as RedisClient
@@ -25,36 +26,48 @@ class MemoryService:
     are stored in-memory so the bot still remembers within the same process.
     """
 
-    def __init__(self) -> None:
+    def __init__(self, config: Any = None) -> None:
         """Initialize the Redis connection with in-memory fallback."""
-        self.config = AppConfig
+        self.config = config if config is not None else AppConfig
         self._client: Optional[RedisClient] = None
         self._fallback: Dict[str, List[Dict[str, str]]] = {}
         self._lock = threading.Lock()
         self._redis_available = False
         self._connect()
 
+    def _cfg(self, name: str, default: Any = None) -> Any:
+        if isinstance(self.config, Mapping):
+            return self.config.get(name, default)
+        return getattr(self.config, name, default)
+
     def _connect(self) -> None:
         """Establish connection to Redis server."""
+        redis_url = self._cfg('REDIS_URL')
+        redis_host = self._cfg('REDIS_HOST')
+        if not redis_url and not redis_host:
+            logger.warning("Redis is not configured; using in-memory fallback.")
+            self._client = None
+            self._redis_available = False
+            return
         try:
             connection_params = {
-                'host': self.config.REDIS_HOST,
-                'port': self.config.REDIS_PORT,
+                'host': redis_host,
+                'port': self._cfg('REDIS_PORT', 6379),
                 'decode_responses': True,
                 'socket_connect_timeout': 1,
                 'socket_timeout': 1,
             }
 
-            if self.config.REDIS_USERNAME:
-                connection_params['username'] = self.config.REDIS_USERNAME
-            if self.config.REDIS_PASSWORD:
-                connection_params['password'] = self.config.REDIS_PASSWORD
-            if self.config.REDIS_SSL:
+            if self._cfg('REDIS_USERNAME'):
+                connection_params['username'] = self._cfg('REDIS_USERNAME')
+            if self._cfg('REDIS_PASSWORD'):
+                connection_params['password'] = self._cfg('REDIS_PASSWORD')
+            if self._cfg('REDIS_SSL', True):
                 connection_params['ssl'] = True
 
-            if self.config.REDIS_URL:
+            if redis_url:
                 self._client = redis.Redis.from_url(
-                    self.config.REDIS_URL,
+                    redis_url,
                     decode_responses=True,
                     socket_connect_timeout=1,
                     socket_timeout=1,
@@ -64,7 +77,7 @@ class MemoryService:
             self._client.ping()
             self._redis_available = True
             logger.info("Connected to Redis at %s:%s",
-                        self.config.REDIS_HOST, self.config.REDIS_PORT)
+                        redis_host or "url", self._cfg('REDIS_PORT', 6379))
         except Exception as exc:
             logger.warning("Redis unavailable, using in-memory fallback: %s", exc)
             self._client = None
@@ -134,7 +147,7 @@ class MemoryService:
             try:
                 key = self._get_session_key(session_id)
                 self._client.rpush(key, json.dumps(message))
-                self._client.expire(key, self.config.REDIS_SESSION_TTL)
+                self._client.expire(key, self._cfg('REDIS_SESSION_TTL', 3600))
             except Exception as exc:
                 logger.error("Redis write error [%s]: %s", session_id, exc)
                 self._redis_available = False
