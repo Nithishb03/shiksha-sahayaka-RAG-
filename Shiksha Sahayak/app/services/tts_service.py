@@ -1,6 +1,7 @@
 """Text-to-speech generation using Gemini TTS."""
 
 import logging
+import os
 import random
 import string
 import time
@@ -30,6 +31,11 @@ class TTSService:
                     self.config.TTS_MODEL, self.config.TTS_VOICE)
 
     def synthesize(self, text: str) -> Optional[str]:
+        # Vercel functions have ephemeral, non-static /tmp storage. Do not return
+        # /static/audio URLs for files that the platform cannot serve reliably.
+        if os.getenv('VERCEL'):
+            logger.info("TTS file output is disabled on Vercel serverless deployments.")
+            return None
         if not text or not text.strip():
             logger.warning("Empty text for TTS")
             return None
