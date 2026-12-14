@@ -262,7 +262,7 @@ class LLMService:
         if not isinstance(payload, dict):
             raise ValueError("Gemini RAG response must be a JSON object")
 
-        allowed_keys = {"answer", "citations", "grounded", "refusal_reason", "thought"}
+        allowed_keys = {"answer", "citations", "evidence", "grounded", "refusal_reason", "thought"}
         unexpected_keys = set(payload) - allowed_keys
         if unexpected_keys:
             raise ValueError(
@@ -288,9 +288,21 @@ class LLMService:
             else:
                 raise ValueError("Gemini returned an invalid citation item")
 
+        evidence = payload.get("evidence", [])
+        if not isinstance(evidence, list):
+            raise ValueError("Gemini evidence must be a list")
+        normalized_evidence = []
+        for item in evidence:
+            if not isinstance(item, dict):
+                raise ValueError("Gemini returned an invalid evidence item")
+            normalized_evidence.append({
+                key: item[key] for key in ("claim", "quote", "chunk_id") if key in item
+            })
+
         normalized = {
             "answer": payload.get("answer"),
             "citations": normalized_citations,
+            "evidence": normalized_evidence,
             "grounded": payload.get("grounded"),
             "refusal_reason": payload.get("refusal_reason"),
         }
@@ -383,7 +395,32 @@ class LLMService:
             unknown_citation_ids = [
                 item for item in citation_ids if item not in allowed
             ]
-            if not answer.grounded or not citation_ids or unknown_citation_ids:
+            evidence = answer.evidence
+            evidence_errors = []
+            answer_sentences = [
+                sentence.strip() for sentence in re.split(r"(?<=[.!?])\\s+", answer.answer)
+                if sentence.strip()
+            ]
+            evidence_chunk_ids = set()
+            for item in evidence:
+                source_chunk = allowed.get(item.chunk_id)
+                if source_chunk is None:
+                    evidence_errors.append("unknown_evidence_chunk")
+                    continue
+                source_text = re.sub(r"\\s+", " ", str(source_chunk.get("page_content", ""))).strip().casefold()
+                quote = re.sub(r"\\s+", " ", item.quote).strip().casefold()
+                if not quote or quote not in source_text:
+                    evidence_errors.append("non_verbatim_evidence")
+                if item.claim.casefold() not in answer.answer.casefold():
+                    evidence_errors.append("evidence_claim_not_in_answer")
+                evidence_chunk_ids.add(item.chunk_id)
+            if len(evidence) < len(answer_sentences):
+                evidence_errors.append("answer_sentence_without_evidence")
+            if not evidence or any(item not in citation_ids for item in evidence_chunk_ids):
+                evidence_errors.append("evidence_not_cited")
+
+            if (not answer.grounded or not citation_ids or unknown_citation_ids
+                    or evidence_errors):
                 rejection_reasons = []
                 if not answer.grounded:
                     rejection_reasons.append("model_marked_ungrounded")
@@ -391,6 +428,7 @@ class LLMService:
                     rejection_reasons.append("missing_citations")
                 if unknown_citation_ids:
                     rejection_reasons.append("unknown_citation_ids")
+                rejection_reasons.extend(evidence_errors)
                 logger.warning(
                     "RAG answer refused [session: %s]: reasons=%s "
                     "model_grounded=%s refusal_reason=%s citation_ids=%s "
