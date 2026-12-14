@@ -7,6 +7,7 @@ from unittest.mock import patch
 from app.config import AppConfig
 from app.schemas.answer import RAGAnswer, RAGCitation
 from app.services.rag_service import RAGService
+from app.services.llm_service import LLMService
 from app.services.vector_store_service import VectorStoreService
 
 
@@ -123,6 +124,44 @@ class CitationSchemaTests(unittest.TestCase):
             RAGAnswer(
                 answer="Supported answer", citations=[], grounded=True,
                 unexpected="not allowed",
+            )
+
+
+class GeminiRAGResponseNormalizationTests(unittest.TestCase):
+    def test_normalizes_observed_gemini_citation_strings_and_extra_thought(self):
+        raw = (
+            '{"answer":"The document describes an IKS CIE assessment.",'
+            '"citations":["2d2a94683456b821","95dc6ff628d33507"],'
+            '"grounded":true,'
+            '"thought":"This auxiliary field must not break answer validation."}'
+        )
+
+        answer = LLMService._parse_rag_answer(raw)
+
+        self.assertTrue(answer.grounded)
+        self.assertEqual(
+            [item.chunk_id for item in answer.citations],
+            ["2d2a94683456b821", "95dc6ff628d33507"],
+        )
+        self.assertIn("IKS CIE", answer.answer)
+
+    def test_normalizes_object_citations_and_ignores_untrusted_metadata(self):
+        raw = (
+            '{"answer":"Supported answer.",'
+            '"citations":[{"chunk_id":"chunk-1","page":999,"source":"invented.pdf"}],'
+            '"grounded":true,"thought":"extra"}'
+        )
+        answer = LLMService._parse_rag_answer(raw)
+        self.assertEqual(answer.citations[0].chunk_id, "chunk-1")
+
+    def test_rejects_missing_answer_or_invalid_citation_shape(self):
+        with self.assertRaises(Exception):
+            LLMService._parse_rag_answer(
+                '{"citations":["chunk-1"],"grounded":true}'
+            )
+        with self.assertRaises(ValueError):
+            LLMService._parse_rag_answer(
+                '{"answer":"No","citations":[42],"grounded":true}'
             )
 
 
