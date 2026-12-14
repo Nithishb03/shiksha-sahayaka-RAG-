@@ -95,5 +95,38 @@ class RedisVectorPersistenceTests(unittest.TestCase):
                 ])
 
 
+    def test_sessions_persist_to_independent_vector_store_keys(self):
+        redis_client = FakeRedis()
+        chunks_a = [
+            SimpleNamespace(page_content="biology plants use sunlight for photosynthesis", metadata={"page": 1})
+        ]
+        chunks_b = [
+            SimpleNamespace(page_content="physics objects accelerate under applied force", metadata={"page": 1})
+        ]
+        with patch.object(AppConfig, "VECTOR_STORE_BACKEND", "redis"), \\
+             patch.object(AppConfig, "VECTOR_STORE_REDIS_KEY", "test:vector"), \\
+             patch.object(AppConfig, "VECTOR_STORE_MAX_BYTES", 1024 * 1024):
+            alice = VectorStoreService(redis_client=redis_client, session_id="session-alice")
+            bob = VectorStoreService(redis_client=redis_client, session_id="session-bob")
+            alice_db = alice.create_and_save_db(chunks_a, document_name="biology.pdf")
+            bob_db = bob.create_and_save_db(chunks_b, document_name="physics.pdf")
+
+            alice_restored = VectorStoreService(
+                redis_client=redis_client, session_id="session-alice"
+            ).load_existing_db()
+            bob_restored = VectorStoreService(
+                redis_client=redis_client, session_id="session-bob"
+            ).load_existing_db()
+
+        self.assertNotEqual(alice.redis_key, bob.redis_key)
+        self.assertEqual(len(redis_client.values), 2)
+        self.assertEqual(alice_restored.document_name, "biology.pdf")
+        self.assertEqual(bob_restored.document_name, "physics.pdf")
+        self.assertTrue(alice_restored.similarity_search("photosynthesis"))
+        self.assertFalse(alice_restored.similarity_search("accelerate force"))
+        self.assertTrue(bob_restored.similarity_search("accelerate force"))
+        self.assertFalse(bob_restored.similarity_search("photosynthesis"))
+
+
 if __name__ == "__main__":
     unittest.main()
