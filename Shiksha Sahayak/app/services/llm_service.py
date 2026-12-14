@@ -398,7 +398,7 @@ class LLMService:
             evidence = answer.evidence
             evidence_errors = []
             answer_sentences = [
-                sentence.strip() for sentence in re.split(r"(?<=[.!?])\\s+", answer.answer)
+                sentence.strip() for sentence in re.split(r"(?<=[.!?])\s+", answer.answer)
                 if sentence.strip()
             ]
             evidence_chunk_ids = set()
@@ -407,8 +407,8 @@ class LLMService:
                 if source_chunk is None:
                     evidence_errors.append("unknown_evidence_chunk")
                     continue
-                source_text = re.sub(r"\\s+", " ", str(source_chunk.get("page_content", ""))).strip().casefold()
-                quote = re.sub(r"\\s+", " ", item.quote).strip().casefold()
+                source_text = re.sub(r"\s+", " ", str(source_chunk.get("page_content", ""))).strip().casefold()
+                quote = re.sub(r"\s+", " ", item.quote).strip().casefold()
                 if not quote or quote not in source_text:
                     evidence_errors.append("non_verbatim_evidence")
                 if item.claim.casefold() not in answer.answer.casefold():
