@@ -129,7 +129,7 @@ async function sendMessage(text) {
 async function uploadPdf(file) {
   setBusy(true);
   setFileStatus(`Uploading ${file.name}...`);
-  appendMessage("Uploading and indexing your PDF notes. This can take a moment.", "bot", "status");
+  const uploadStatusRow = appendMessage("Uploading and indexing your PDF notes. This can take a moment.", "bot", "status");
   showTyping();
 
   try {
@@ -142,12 +142,23 @@ async function uploadPdf(file) {
     if (!response.ok || data.error) {
       const message = data.error || "PDF ingest failed.";
       setFileStatus(message, true);
-      appendMessage(message, "bot", "error");
+      const statusBubble = uploadStatusRow.querySelector(".message");
+      if (statusBubble) {
+        statusBubble.textContent = message;
+        statusBubble.classList.add("error");
+      }
       return;
     }
 
     const count = data.count || 0;
     const documentName = data.document || file.name;
+    const statusBubble = uploadStatusRow.querySelector(".message");
+    if (statusBubble) {
+      statusBubble.textContent = count > 0
+        ? `Indexed ${count} text chunks from ${documentName}. You can now ask questions.`
+        : `No readable text was found in ${documentName}. Please try a text-based PDF.`;
+      if (count <= 0) statusBubble.classList.add("error");
+    }
     // Hide the persistent file status after upload (user requested it removed)
     const fileStatusEl = $("#fileStatus");
     if (fileStatusEl) {
@@ -182,7 +193,11 @@ async function uploadPdf(file) {
   } catch (error) {
     removeTyping();
     setFileStatus("PDF ingest failed. Please try again.", true);
-    appendMessage("PDF ingest failed. Please check the server logs.", "bot", "error");
+    const statusBubble = uploadStatusRow.querySelector(".message");
+    if (statusBubble) {
+      statusBubble.textContent = "PDF ingest failed. Please check the server logs and try again.";
+      statusBubble.classList.add("error");
+    }
     console.error(error);
   } finally {
     setBusy(false);
