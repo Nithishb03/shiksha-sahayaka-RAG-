@@ -35,12 +35,38 @@ class DocumentLoaderService:
             )
 
         reader = PdfReader(path)
+        if not reader.pages:
+            raise ValueError("PDF contains no pages.")
+
         docs = []
+        extracted_pages = 0
         for i, page in enumerate(reader.pages, start=1):
             try:
-                text = page.extract_text() or ""
+                text = (page.extract_text() or "").strip()
             except Exception:
                 text = ""
-            docs.append(SimpleNamespace(page_content=text, metadata={"source": path, "page": i}))
+            if text:
+                extracted_pages += 1
+            docs.append(SimpleNamespace(
+                page_content=text,
+                metadata={
+                    "source": os.path.basename(path),
+                    "page": i,
+                    "total_pages": len(reader.pages),
+                    "extraction_status": "extracted" if text else "empty",
+                },
+            ))
 
+        if extracted_pages == 0:
+            raise ValueError(
+                "No selectable text could be extracted from this PDF. "
+                "It may be scanned or protected; OCR is required."
+            )
+
+        if extracted_pages < len(reader.pages):
+            import logging
+            logging.getLogger(__name__).warning(
+                "Partial PDF extraction: %d/%d pages contain text",
+                extracted_pages, len(reader.pages),
+            )
         return docs
