@@ -364,6 +364,14 @@ def _process_text_query(
                 session_id=session_id,
             )
             rag_answer = getattr(llm_result, 'rag_answer', None)
+            current_app.logger.info(
+                "RAG retrieval completed [session: %s]: overview=%s chunk_count=%d "
+                "chunk_ids=%s",
+                session_id,
+                rag_service.is_document_overview_query(user_text),
+                len(chunks),
+                [chunk.get('chunk_id') for chunk in chunks[:10]],
+            )
             if rag_answer and getattr(rag_answer, 'grounded', False):
                 citations = [
                     citation.model_dump() if hasattr(citation, 'model_dump') else dict(citation)
