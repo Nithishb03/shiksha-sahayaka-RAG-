@@ -71,6 +71,18 @@ class RetrievalGuardrailTests(unittest.TestCase):
         self.assertTrue(RAGService.is_document_overview_query("what this pdf about"))
         self.assertTrue(RAGService.is_document_overview_query("explain about pdf"))
         self.assertFalse(RAGService.is_document_overview_query("What does photosynthesis do?"))
+        # A question about a specific subject must use relevance retrieval,
+        # not the whole-document overview shortcut.
+        self.assertFalse(
+            RAGService.is_document_overview_query(
+                "What does the uploaded PDF say about gravitational acceleration?"
+            )
+        )
+        self.assertFalse(
+            RAGService.is_document_overview_query(
+                "What is this PDF about photosynthesis?"
+            )
+        )
 
     def test_document_overview_retrieves_stored_chunks_without_keyword_overlap(self):
         db = SimpleNamespace(
