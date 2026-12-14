@@ -20,8 +20,10 @@ class RAGService:
 
     REFUSAL = "I couldn't verify an answer from the uploaded document. Please check that the relevant information is present in the document."
 
-    def __init__(self, vector_db=None, redis_client=None):
-        self.vector_service = VectorStoreService(redis_client=redis_client)
+    def __init__(self, vector_db=None, redis_client=None, session_id=None):
+        self.vector_service = VectorStoreService(
+            redis_client=redis_client, session_id=session_id
+        )
         self.vector_db = vector_db or self.vector_service.load_existing_db()
         self.active_document_name = getattr(self.vector_db, "document_name", None)
 
