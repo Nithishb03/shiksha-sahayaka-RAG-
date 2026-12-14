@@ -238,6 +238,11 @@ def clear_conversation():
 @chat_bp.route('/ingest', methods=['POST'])
 def ingest_documents():
     """Validate and ingest a bounded PDF using a collision-safe temporary file."""
+    logger.info(
+        "PDF ingest request received: content_length=%s content_type=%s region=%s",
+        request.content_length, request.content_type,
+        os.getenv("VERCEL_REGION", "local"),
+    )
     if 'file' not in request.files:
         return jsonify({'error': 'No file provided.'}), 400
     uploaded = request.files['file']

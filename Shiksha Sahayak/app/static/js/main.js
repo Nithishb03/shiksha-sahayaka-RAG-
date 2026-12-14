@@ -133,14 +133,43 @@ async function uploadPdf(file) {
   showTyping();
 
   try {
-    const formData = new FormData();
-    formData.append("file", file);
-    const response = await fetch("/ingest", { method: "POST", body: formData });
-    const data = await response.json().catch(() => ({}));
+    if (!file || !file.size) {
+      throw new Error("The selected PDF is empty or the browser could not read it.");
+    }
+
+    // XMLHttpRequest exposes upload progress and distinguishes HTTP errors
+    // from browser/network failures (which fetch reports only as TypeError).
+    const { response, data } = await new Promise((resolve, reject) => {
+      const xhr = new XMLHttpRequest();
+      xhr.open("POST", "/ingest", true);
+      xhr.timeout = 90000;
+      xhr.withCredentials = true;
+      xhr.upload.addEventListener("progress", (event) => {
+        if (event.lengthComputable) {
+          const percent = Math.round((event.loaded / event.total) * 100);
+          setFileStatus(`Uploading ${file.name}: ${percent}%`);
+        }
+      });
+      xhr.addEventListener("load", () => {
+        let payload = {};
+        try { payload = JSON.parse(xhr.responseText || "{}"); } catch (_) {}
+        resolve({ response: { ok: xhr.status >= 200 && xhr.status < 300, status: xhr.status }, data: payload });
+      });
+      xhr.addEventListener("error", () => reject(new Error(
+        "The browser could not connect to the upload endpoint. Check your connection, then retry."
+      )));
+      xhr.addEventListener("timeout", () => reject(new Error(
+        "The PDF upload timed out after 90 seconds. Try a smaller PDF or a more stable connection."
+      )));
+      xhr.addEventListener("abort", () => reject(new Error("The PDF upload was cancelled.")));
+      const formData = new FormData();
+      formData.append("file", file, file.name);
+      xhr.send(formData);
+    });
     removeTyping();
 
     if (!response.ok || data.error) {
-      const message = data.error || "PDF ingest failed.";
+      const message = data.error || `PDF upload failed (HTTP ${response.status}).`;
       setFileStatus(message, true);
       const statusBubble = uploadStatusRow.querySelector(".message");
       if (statusBubble) {
@@ -192,13 +221,14 @@ async function uploadPdf(file) {
     }
   } catch (error) {
     removeTyping();
-    setFileStatus("PDF ingest failed. Please try again.", true);
+    const detail = error && error.message ? error.message : "Unknown browser upload error.";
+    setFileStatus(detail, true);
     const statusBubble = uploadStatusRow.querySelector(".message");
     if (statusBubble) {
-      statusBubble.textContent = "PDF ingest failed. Please check the server logs and try again.";
+      statusBubble.textContent = detail;
       statusBubble.classList.add("error");
     }
-    console.error(error);
+    console.error("PDF upload failed:", error);
   } finally {
     setBusy(false);
     $("#fileInput").value = "";
