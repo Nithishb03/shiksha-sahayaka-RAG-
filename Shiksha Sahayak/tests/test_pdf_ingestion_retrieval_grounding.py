@@ -250,7 +250,7 @@ class MultipartIngestionIntegrationTests(unittest.TestCase):
 class DocumentOverviewRetrievalTests(unittest.TestCase):
     def setUp(self):
         self.docs = [
-            {"page_content": "Shadowfax campus intern hiring. AI build round starts at 8:30 AM.", "metadata": {"source": "shadowfax.pdf", "page": 1}},
+            {"page_content": "Shadowfax campus intern hiring. AI build round starts at 8:30 AM. Candidates should bring a laptop, charger, and photo ID.", "metadata": {"source": "shadowfax.pdf", "page": 1}},
             {"page_content": "Technical round two covers CS basics, SQL, and one resume project.", "metadata": {"source": "shadowfax.pdf", "page": 1}},
         ]
         vectorizer = TfidfVectorizer(stop_words="english", ngram_range=(1, 2))
@@ -288,8 +288,7 @@ class DocumentOverviewRetrievalTests(unittest.TestCase):
         )
         self.assertTrue(hits)
         self.assertTrue(any(
-            "AI build round" in hit["page_content"]
-            or "Technical round" in hit["page_content"]
+            "bring a laptop, charger, and photo ID" in hit["page_content"]
             for hit in hits
         ))
 
