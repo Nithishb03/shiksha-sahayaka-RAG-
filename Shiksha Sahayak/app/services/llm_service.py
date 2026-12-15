@@ -321,6 +321,7 @@ class LLMService:
 
         excerpts = []
         citations = []
+        evidence = []
         remaining_chars = 6000
         for chunk in retrieved_chunks:
             text = str(chunk.get("page_content") or "").strip()
@@ -333,6 +334,9 @@ class LLMService:
                 chunk_id=chunk_id,
                 page=chunk.get("page"),
                 source=chunk.get("source"),
+            ))
+            evidence.append(RAGEvidence(
+                claim=excerpt, quote=excerpt, chunk_id=chunk_id,
             ))
             remaining_chars -= len(excerpt)
 
@@ -347,6 +351,7 @@ class LLMService:
         answer = RAGAnswer(
             answer=answer_text,
             citations=citations,
+            evidence=evidence,
             grounded=True,
             refusal_reason=None,
         )
