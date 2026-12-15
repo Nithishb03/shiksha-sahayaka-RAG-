@@ -241,5 +241,39 @@ class MultipartIngestionIntegrationTests(unittest.TestCase):
 
 
 
+class DocumentOverviewRetrievalTests(unittest.TestCase):
+    def setUp(self):
+        self.docs = [
+            {"page_content": "Shadowfax campus intern hiring. AI build round starts at 8:30 AM.", "metadata": {"source": "shadowfax.pdf", "page": 1}},
+            {"page_content": "Technical round two covers CS basics, SQL, and one resume project.", "metadata": {"source": "shadowfax.pdf", "page": 1}},
+        ]
+        vectorizer = TfidfVectorizer(stop_words="english", ngram_range=(1, 2))
+        matrix = vectorizer.fit_transform([item["page_content"] for item in self.docs])
+        self.rag = RAGService(vector_db=LocalVectorDB(self.docs, vectorizer, matrix))
+
+    def test_casual_overview_phrasings_are_classified(self):
+        for query in (
+            "this pdf about what ?",
+            "what is this PDF about?",
+            "what's this document about",
+            "summarize this file",
+            "give me an overview of these notes",
+        ):
+            with self.subTest(query=query):
+                self.assertTrue(RAGService.is_document_overview_query(query))
+
+    def test_overview_returns_document_chunks_even_without_lexical_overlap(self):
+        hits = self.rag.retrieve("this pdf about what ?", k=3)
+        self.assertEqual(len(hits), 2)
+        self.assertEqual({hit["source"] for hit in hits}, {"shadowfax.pdf"})
+
+    def test_focused_about_question_is_not_treated_as_overview(self):
+        self.assertFalse(
+            RAGService.is_document_overview_query(
+                "what does the PDF say about SQL?"
+            )
+        )
+
+
 if __name__ == "__main__":
     unittest.main()
