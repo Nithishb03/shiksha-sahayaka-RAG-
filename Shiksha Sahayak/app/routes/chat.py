@@ -422,9 +422,14 @@ def _process_text_query(
             query_variants = (
                 expand_query(user_text) if callable(expand_query) else []
             )
-            chunks = rag_service.retrieve(
-                user_text, query_variants=query_variants
-            )
+            if not isinstance(query_variants, list):
+                query_variants = []
+            if query_variants:
+                chunks = rag_service.retrieve(
+                    user_text, query_variants=query_variants
+                )
+            else:
+                chunks = rag_service.retrieve(user_text)
             vector_key_suffix = rag_service.vector_service.redis_key[-12:]
             current_app.logger.info(
                 "Document index loaded [session_tag=%s] redis_key_suffix=%s "
