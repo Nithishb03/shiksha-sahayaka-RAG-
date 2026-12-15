@@ -94,3 +94,29 @@ sizes. The corpus is replicated to measure computational scaling, so these
 results are not retrieval-quality scores. Redis transfer/reconstruction and
 LLM generation are intentionally excluded and must be measured separately on
 the deployment environment.
+
+## Compare production sparse retrieval with dense and hybrid retrieval
+
+The Phase 4 evaluation found that dense-only MiniLM and BGE-small were less
+accurate than TF-IDF on the existing 60-query dataset. Before considering any
+production change, evaluate whether dense semantics help when fused with the
+actual production sparse retriever (TF-IDF + BM25 + lexical eligibility):
+
+```bash
+pip install -r requirements-benchmark.txt
+python benchmarks/hybrid_retrieval_benchmark.py \
+  --corpus benchmarks/corpus.jsonl \
+  --queries benchmarks/expanded_queries.jsonl \
+  --model BAAI/bge-small-en-v1.5 \
+  --output benchmarks/results/hybrid_bge_small.json
+```
+
+The output reports Recall@1/3/5, MRR, query latency, and per-query rankings
+for three methods: production sparse hybrid, dense-only, and sparse+dense
+reciprocal-rank fusion (RRF). Run again with
+`--model sentence-transformers/all-MiniLM-L6-v2` to compare MiniLM.
+
+This is evaluation-only. Do not add transformer dependencies to production or
+replace the active retriever unless the hybrid method improves retrieval
+quality on independently verified data and its CPU latency/RAM costs are
+acceptable. Compare per-query wins and regressions, not only aggregate metrics.
