@@ -15,10 +15,11 @@ from app.services.model_quota_manager import ModelQuotaManager
 from app.services.prompt_manager import PromptManager
 
 try:
-    from app.schemas.answer import RAGAnswer, RAGCitation
+    from app.schemas.answer import RAGAnswer, RAGCitation, RAGEvidence
 except ImportError:  # RAG schemas are introduced in the later project phases.
     RAGAnswer = None
     RAGCitation = None
+    RAGEvidence = None
 
 logger = logging.getLogger(__name__)
 
