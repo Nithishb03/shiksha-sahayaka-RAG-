@@ -125,17 +125,13 @@ class RAGService:
                     variants.append(cleaned)
             merged = {}
             for variant in variants[:5]:
-                variant_terms = set(self.vector_db._tokens(variant))
+                # The vector-store backend owns candidate relevance filtering.
+                # Do not tokenize or re-filter here: legacy/custom backends may
+                # not expose private token helpers, and a second lexical gate
+                # can discard useful paraphrase matches.
                 for rank, doc in enumerate(self.vector_db.similarity_search(
                     query=variant, k=max(k, 3), min_score=0.01
                 )):
-                    document_terms = set(self.vector_db._tokens(
-                        getattr(doc, "page_content", "")
-                    ))
-                    overlap = len(variant_terms.intersection(document_terms))
-                    minimum_coverage = 1.0 if len(variant_terms) == 1 else 0.5
-                    if not overlap or overlap / max(len(variant_terms), 1) < minimum_coverage:
-                        continue
                     metadata = dict(getattr(doc, "metadata", {}) or {})
                     identity = (
                         metadata.get("source"), metadata.get("page"),
