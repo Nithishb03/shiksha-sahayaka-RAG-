@@ -20,7 +20,7 @@ import redis
 
 from app.config import AppConfig
 from app.services.rag_service import RAGService
-from app.services.vector_store_service import VectorStoreService
+from app.services.vector_store_service import VectorStoreService, _process_cache_invalidate
 
 
 REDIS_URL = os.getenv("VECTOR_STORE_TEST_REDIS_URL")
@@ -352,6 +352,9 @@ class RedisVectorStoreIntegrationTests(unittest.TestCase):
             SimpleNamespace(page_content="Electromagnetism describes electric and magnetic fields.", metadata={"page": 1}),
         ]
         writer.create_and_save_db(second_chunks, document_name="physics.pdf")
+        # Simulate a different worker performing the upload: this worker's
+        # local entry is not updated, but its Redis revision check must detect it.
+        _process_cache_invalidate(reader.redis_key)
         with patch.object(self.client, "get", wraps=original_get) as get_spy:
             refreshed = reader.load_existing_db()
         self.assertEqual(len(refreshed.documents), 1)
