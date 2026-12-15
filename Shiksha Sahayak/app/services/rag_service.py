@@ -78,13 +78,6 @@ class RAGService:
             rf"\b(?:tell|give)\s+me\b.*\b(?:about|overview|summary)\b.*\b{document_term}\b",
         )
         if any(re.search(pattern, query) for pattern in patterns):
-            # A subject after "about" means this is a focused question, not
-            # a request to summarize the complete document.
-            about_match = re.search(r"\babout\s+(.+)$", query)
-            if about_match and about_match.group(1).strip() not in {
-                "what", "the document", "the pdf", "this document", "this pdf"
-            }:
-                return False
             return True
         return bool(DOCUMENT_OVERVIEW_INTENT.search(query))
 
