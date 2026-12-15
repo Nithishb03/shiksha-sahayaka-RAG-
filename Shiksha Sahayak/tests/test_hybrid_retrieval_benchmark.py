@@ -33,7 +33,7 @@ class HybridRetrievalBenchmarkTests(unittest.TestCase):
             {"query": "q2", "relevant_ids": ["c", "d"]},
         ]
         result = evaluate_rankings(queries, [["a", "b"], ["c", "x"]], [1, 2])
-        self.assertEqual(result["metrics"]["recall_at_1"], 0.5)
+        self.assertEqual(result["metrics"]["recall_at_1"], 0.25)
         self.assertEqual(result["metrics"]["recall_at_2"], 0.75)
         self.assertEqual(result["metrics"]["mrr"], 0.75)
 
