@@ -621,6 +621,42 @@ class LLMService:
         """Expose the configured Gemini client for health/evaluation checks."""
         return self._client
 
+    def extract_text_from_pdf_page(self, image_bytes: bytes, page_number: int) -> str:
+        """Extract selectable text from a rendered PDF page using Gemini vision.
+
+        The caller controls which pages are sent and enforces a per-document
+        OCR page budget. Returned text is used as source material, not as an
+        answer to the user's question.
+        """
+        if self._client is None or not image_bytes:
+            return ""
+        prompt = (
+            "Transcribe all readable text from this PDF page exactly as shown. "
+            "Preserve headings, bullet points, numbers, dates, and table rows. "
+            "Do not summarize, explain, infer missing text, or add commentary. "
+            "If no readable text is present, return an empty string. "
+            f"This is page {page_number}."
+        )
+        try:
+            response = self._generate_with_fallback(
+                model=self.config.LLM_VISION_MODEL,
+                contents=[
+                    types.Part.from_text(text=prompt),
+                    types.Part.from_bytes(data=image_bytes, mime_type="image/png"),
+                ],
+                config=types.GenerateContentConfig(
+                    temperature=0,
+                    max_output_tokens=4096,
+                ),
+            )
+            return (response.text or "").strip()
+        except Exception as exc:
+            logger.warning(
+                "PDF OCR failed on page %s (%s): %s",
+                page_number, type(exc).__name__, str(exc)[:240],
+            )
+            return ""
+
     def generate_with_image(
         self,
         user_query: str,
