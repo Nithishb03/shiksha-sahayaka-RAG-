@@ -1,5 +1,7 @@
 """Regression tests for extraction integrity, retrieval precision, and evidence validation."""
 
+import io
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -7,6 +9,10 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from sklearn.feature_extraction.text import TfidfVectorizer
+from flask import Flask
+
+from app.config import AppConfig
+from app.routes.chat import chat_bp
 
 from app.services.document_loader import DocumentLoaderService
 from app.services.vector_store_service import LocalVectorDB
@@ -168,6 +174,70 @@ Repo name: rv-build-your-name-student-id-p1-p2-p3-p4"""
         self.assertEqual({chunk.metadata["page"] for chunk in chunks}, {1, 2})
         self.assertTrue(all(chunk.metadata["source"] == "shadowfax.pdf" for chunk in chunks))
         self.assertTrue(all(len(chunk.page_content) <= 48 for chunk in chunks))
+
+
+
+
+class MultipartIngestionIntegrationTests(unittest.TestCase):
+    """Exercise the real Flask upload route, persisted index, and retrieval path."""
+
+    def test_pdf_multipart_upload_persists_retrievable_session_index(self):
+        shadowfax_text = (
+            "AI build round starts at 8:30 AM. Interviews start at 9:30 AM. "
+            "Technical round 1 asks you to explain your own solution and make "
+            "a small live code change. Bring a laptop, charger, GitHub login, "
+            "AI coding tool, and photo ID. At least 3 commits are required. "
+            "There is no common upload folder."
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            app = Flask(__name__)
+            app.secret_key = "integration-test-secret"
+            app.config.update(
+                TESTING=True,
+                UPLOAD_FOLDER=directory,
+                MAX_PDF_SIZE=1024 * 1024,
+            )
+            app.register_blueprint(chat_bp)
+            app.memory_service = SimpleNamespace(
+                client=None,
+                clear_conversation=lambda _session_id: None,
+            )
+            with patch.object(AppConfig, "VECTOR_STORE_BACKEND", "local"), \
+                 patch.dict(os.environ, {"CHROMA_PERSIST_DIRECTORY": directory}), \
+                 patch("app.routes.chat._get_session_id", return_value="multipart-integration-session"), \
+                 patch(
+                     "app.services.document_loader.DocumentLoaderService.load_single_pdf",
+                     return_value=[SimpleNamespace(
+                         page_content=shadowfax_text,
+                         metadata={
+                             "source": "shadowfax.pdf", "page": 1,
+                             "total_pages": 1, "extraction_status": "extracted",
+                         },
+                     )],
+                 ):
+                client = app.test_client()
+                response = client.post(
+                    "/ingest",
+                    data={"file": (io.BytesIO(b"%PDF-1.7 integration fixture"), "shadowfax.pdf")},
+                    content_type="multipart/form-data",
+                )
+
+                self.assertEqual(response.status_code, 200, response.get_json())
+                payload = response.get_json()
+                self.assertEqual(payload["document"], "shadowfax.pdf")
+                self.assertEqual(payload["pages"], 1)
+                self.assertEqual(payload["extracted_pages"], 1)
+                self.assertGreater(payload["chunks"], 0)
+
+                rag = RAGService(session_id="multipart-integration-session")
+                hits = rag.retrieve("What time does the AI build round start?")
+                self.assertTrue(hits)
+                self.assertEqual(hits[0]["source"], "shadowfax.pdf")
+                self.assertEqual(hits[0]["page"], 1)
+                self.assertIn("8:30 AM", hits[0]["page_content"])
+
+                unsupported = rag.retrieve("What is the interviewer's phone number?")
+                self.assertEqual(unsupported, [])
 
 
 
