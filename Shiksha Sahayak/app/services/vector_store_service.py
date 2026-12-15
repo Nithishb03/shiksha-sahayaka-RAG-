@@ -373,8 +373,10 @@ class VectorStoreService:
             metadata_key = f"{self.redis_key}:meta"
             # Commit payload and revision together. Other workers can check the
             # tiny revision key before reusing their reconstructed in-memory DB.
-            pipeline_factory = getattr(type(self.redis_client), "pipeline", None)
-            if callable(pipeline_factory):
+            # Use a Redis transaction for the real redis-py client. Lightweight
+            # test doubles and compatible clients use the sequential fallback.
+            is_redis_py = type(self.redis_client).__module__.startswith("redis.")
+            if is_redis_py:
                 pipeline = self.redis_client.pipeline(transaction=True)
                 pipeline.set(self.redis_key, payload, ex=self.redis_ttl_seconds)
                 pipeline.set(metadata_key, revision, ex=self.redis_ttl_seconds)
