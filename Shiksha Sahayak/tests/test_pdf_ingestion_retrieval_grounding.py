@@ -216,7 +216,7 @@ class MultipartIngestionIntegrationTests(unittest.TestCase):
                      return_value=[SimpleNamespace(
                          page_content=shadowfax_text,
                          metadata={
-                             "source": "shadowfax.pdf", "page": 1,
+                             "source": "ingest-random123.pdf", "page": 1,
                              "total_pages": 1, "extraction_status": "extracted",
                          },
                      )],
