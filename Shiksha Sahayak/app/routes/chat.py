@@ -415,7 +415,13 @@ def _process_text_query(
             RAGService.is_document_overview_query(user_text),
         )
         try:
-            chunks = rag_service.retrieve(user_text)
+            # Expand the question into source-friendly paraphrases before
+            # sparse retrieval. If Gemini is unavailable, the method returns
+            # an empty list and the original query is still searched.
+            query_variants = llm_service.expand_retrieval_queries(user_text)
+            chunks = rag_service.retrieve(
+                user_text, query_variants=query_variants
+            )
             vector_key_suffix = rag_service.vector_service.redis_key[-12:]
             current_app.logger.info(
                 "Document index loaded [session_tag=%s] redis_key_suffix=%s "
