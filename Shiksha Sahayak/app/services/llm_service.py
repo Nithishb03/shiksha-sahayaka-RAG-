@@ -378,6 +378,51 @@ class LLMService:
         )
         return LLMResult(text=answer_text, rag_answer=answer)
 
+    def expand_retrieval_queries(self, user_query: str, max_variants: int = 3) -> List[str]:
+        """Rewrite a natural-language question into source-friendly search variants.
+
+        This is query understanding only; it never answers the user. If the
+        provider is unavailable, retrieval safely falls back to the original
+        question.
+        """
+        if self._client is None or not user_query.strip():
+            return []
+        prompt = (
+            "Rewrite the user's question into at most three short, distinct "
+            "search queries that may match wording in a source document. "
+            "Preserve the user's intent. Include likely synonyms and alternate "
+            "phrasing, but do not invent facts or answer the question. "
+            "Return only a JSON array of strings.\nQuestion: " + user_query
+        )
+        try:
+            response = self._generate_with_fallback(
+                model=self.config.LLM_MODEL,
+                contents=prompt,
+                config=types.GenerateContentConfig(
+                    temperature=0,
+                    max_output_tokens=160,
+                    response_mime_type="application/json",
+                ),
+            )
+            payload = json.loads(response.text or "[]")
+            if not isinstance(payload, list):
+                return []
+            variants = []
+            for item in payload:
+                if isinstance(item, str):
+                    value = item.strip()
+                    if value and value.casefold() != user_query.casefold():
+                        variants.append(value[:240])
+                if len(variants) >= max_variants:
+                    break
+            return variants
+        except Exception as exc:
+            logger.info(
+                "RAG query expansion skipped (%s): %s",
+                type(exc).__name__, str(exc)[:240],
+            )
+            return []
+
     def generate_rag(
         self,
         user_query: str,
