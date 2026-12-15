@@ -789,6 +789,8 @@ class GenerateRAGCitationValidationTests(unittest.TestCase):
             [citation.source for citation in result.rag_answer.citations],
             ["biology.pdf", "biology.pdf"],
         )
+        self.assertEqual(len(result.rag_answer.evidence), 2)
+        self.assertTrue(all(item.quote == item.claim for item in result.rag_answer.evidence))
 
     def test_loaded_pdf_uses_one_based_pages_through_retrieval_and_citations(self):
         import os
