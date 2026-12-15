@@ -73,3 +73,24 @@ system process memory measurements for a complete RAM comparison.
 The included six-item sample dataset is only a smoke test. Do not draw quality
 conclusions from it. Use a representative course PDF and manually verified
 relevance labels before choosing a production retrieval model.
+
+
+## Measure production retrieval scaling
+
+The scale harness exercises the application's actual `LocalVectorDB` hybrid
+TF-IDF + BM25 implementation, rather than a TF-IDF-only approximation:
+
+```bash
+python benchmarks/production_retrieval_benchmark.py \
+  --corpus benchmarks/corpus.jsonl \
+  --queries benchmarks/expanded_queries.jsonl \
+  --multipliers 1 2 5 10 --repeats 20 \
+  --output benchmarks/results/production_scale.json
+```
+
+It reports TF-IDF fit time, `LocalVectorDB` initialization time (including
+BM25 precomputation), and warm query mean/p50/p95 latency at increasing corpus
+sizes. The corpus is replicated to measure computational scaling, so these
+results are not retrieval-quality scores. Redis transfer/reconstruction and
+LLM generation are intentionally excluded and must be measured separately on
+the deployment environment.
