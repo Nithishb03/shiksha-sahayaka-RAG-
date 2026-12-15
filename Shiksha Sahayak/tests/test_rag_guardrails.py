@@ -356,7 +356,7 @@ class RedisVectorPersistenceTests(unittest.TestCase):
             app.stt_service = Mock()
             app.tts_service = tts_service
 
-            def fake_load_pdf(_path):
+            def fake_load_pdf(_path, **_kwargs):
                 return [SimpleNamespace(page_content=current_pdf_text[0], metadata={"page": 1})]
 
             current_pdf_text = [""]
