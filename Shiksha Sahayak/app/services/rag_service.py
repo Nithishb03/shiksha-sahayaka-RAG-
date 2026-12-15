@@ -3,6 +3,7 @@
 import hashlib
 import logging
 import re
+import time
 from types import SimpleNamespace
 
 from app.services.vector_store_service import VectorStoreService
@@ -42,7 +43,17 @@ class RAGService:
         self.vector_service = VectorStoreService(
             redis_client=redis_client, session_id=session_id
         )
+        load_started = time.perf_counter()
         self.vector_db = vector_db or self.vector_service.load_existing_db()
+        index_load_ms = (time.perf_counter() - load_started) * 1000
+        logger.info(
+            "RAG index initialization completed [backend=%s] loaded=%s "
+            "chunks=%d index_load_ms=%.2f",
+            self.vector_service.backend,
+            bool(self.vector_db),
+            len(getattr(self.vector_db, "documents", []) or []),
+            index_load_ms,
+        )
         self.active_document_name = getattr(self.vector_db, "document_name", None)
 
     def update_vector_db(self, vector_db):
