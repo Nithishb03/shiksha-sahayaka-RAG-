@@ -90,8 +90,47 @@ function autosize(textarea) {
   textarea.style.height = `${Math.min(textarea.scrollHeight, 150)}px`;
 }
 
+function appendCitations(citations) {
+  if (!Array.isArray(citations) || citations.length === 0) {
+    return;
+  }
+
+  const conversation = $("#conversation");
+  const row = document.createElement("div");
+  row.className = "message-row bot";
+  const panel = document.createElement("div");
+  panel.className = "citation-panel";
+
+  const heading = document.createElement("strong");
+  heading.className = "citation-heading";
+  heading.textContent = "Sources";
+  panel.appendChild(heading);
+
+  const list = document.createElement("ul");
+  list.className = "citation-list";
+  citations.forEach((citation, index) => {
+    if (!citation || typeof citation !== "object") return;
+    const item = document.createElement("li");
+    const source = typeof citation.source === "string" && citation.source.trim()
+      ? citation.source
+      : "Uploaded document";
+    const page = Number.isInteger(Number(citation.page)) && Number(citation.page) > 0
+      ? ` · page ${Number(citation.page)}`
+      : "";
+    item.textContent = `[${index + 1}] ${source}${page}`;
+    list.appendChild(item);
+  });
+
+  if (!list.childElementCount) return;
+  panel.appendChild(list);
+  row.appendChild(panel);
+  conversation.appendChild(row);
+  conversation.scrollTop = conversation.scrollHeight;
+}
+
 function showResponse(data) {
   appendMessage(data.text || "No response returned.", "bot");
+  appendCitations(data.citations);
   if (data.voice) {
     appendAudio(data.voice);
   }

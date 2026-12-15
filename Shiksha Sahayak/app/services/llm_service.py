@@ -15,12 +15,33 @@ from app.services.model_quota_manager import ModelQuotaManager
 from app.services.prompt_manager import PromptManager
 
 try:
-    from app.schemas.answer import RAGAnswer, RAGCitation
+    from app.schemas.answer import RAGAnswer, RAGCitation, RAGEvidence
 except ImportError:  # RAG schemas are introduced in the later project phases.
     RAGAnswer = None
     RAGCitation = None
+    RAGEvidence = None
 
 logger = logging.getLogger(__name__)
+
+
+def _evidence_terms(text: str):
+    """Normalize content words for a conservative claim-to-quote support check."""
+    stop_words = {
+        "a", "an", "and", "are", "as", "at", "be", "been", "being", "by",
+        "do", "does", "did", "for", "from", "has", "have", "had", "in",
+        "into", "is", "it", "its", "of", "on", "or", "the", "this", "that",
+        "to", "was", "were", "what", "when", "where", "which", "who", "with",
+    }
+    terms = set()
+    for token in re.findall(r"[a-z0-9]+", (text or "").casefold()):
+        if len(token) <= 1 or token in stop_words:
+            continue
+        if len(token) > 4 and token.endswith("ies"):
+            token = token[:-3] + "y"
+        elif len(token) > 4 and token.endswith("s") and not token.endswith(("ss", "sis")):
+            token = token[:-1]
+        terms.add(token)
+    return terms
 
 
 def strip_markdown(text: str) -> str:
@@ -262,7 +283,7 @@ class LLMService:
         if not isinstance(payload, dict):
             raise ValueError("Gemini RAG response must be a JSON object")
 
-        allowed_keys = {"answer", "citations", "grounded", "refusal_reason", "thought"}
+        allowed_keys = {"answer", "citations", "evidence", "grounded", "refusal_reason", "thought"}
         unexpected_keys = set(payload) - allowed_keys
         if unexpected_keys:
             raise ValueError(
@@ -288,57 +309,193 @@ class LLMService:
             else:
                 raise ValueError("Gemini returned an invalid citation item")
 
+        evidence = payload.get("evidence", [])
+        if not isinstance(evidence, list):
+            raise ValueError("Gemini evidence must be a list")
+        normalized_evidence = []
+        for item in evidence:
+            if not isinstance(item, dict):
+                raise ValueError("Gemini returned an invalid evidence item")
+            normalized_evidence.append({
+                key: item[key] for key in ("claim", "quote", "chunk_id") if key in item
+            })
+
         normalized = {
             "answer": payload.get("answer"),
             "citations": normalized_citations,
+            "evidence": normalized_evidence,
             "grounded": payload.get("grounded"),
             "refusal_reason": payload.get("refusal_reason"),
         }
         return RAGAnswer.model_validate(normalized)
 
     @staticmethod
-    def _build_extractive_rag_fallback(retrieved_chunks: List[Dict]):
-        """Return retrieved source text with trusted citations when Gemini is unavailable.
+    def _build_extractive_rag_fallback(
+        retrieved_chunks: List[Dict], user_query: str = ""
+    ):
+        """Build a concise, query-focused answer from retrieved source sentences.
 
-        This is deliberately extractive: it does not invent a paraphrased answer.
-        It gives the user the exact retrieved passages and makes the provider
-        outage explicit, while preserving the same chunk-level citation contract.
+        This fallback is used only for transient provider failures. It remains
+        extractive: every displayed sentence is copied from a retrieved chunk
+        and receives the same chunk citation/evidence record.
         """
-        if RAGAnswer is None or RAGCitation is None:
+        if RAGAnswer is None or RAGCitation is None or RAGEvidence is None:
             return None
 
-        excerpts = []
-        citations = []
-        remaining_chars = 6000
-        for chunk in retrieved_chunks:
-            text = str(chunk.get("page_content") or "").strip()
+        query_terms = _evidence_terms(user_query)
+        overview_terms = {
+            "about", "overview", "summarize", "summary", "document", "pdf",
+            "file", "notes", "content",
+        }
+        is_overview = not query_terms or query_terms.issubset(overview_terms)
+        selected = []
+        seen_sentences = set()
+
+        for chunk_index, chunk in enumerate(retrieved_chunks):
+            source_text = str(chunk.get("page_content") or "").strip()
             chunk_id = str(chunk.get("chunk_id") or "").strip()
-            if not text or not chunk_id or remaining_chars <= 0:
+            if not source_text or not chunk_id:
                 continue
-            excerpt = text[:remaining_chars]
-            excerpts.append(excerpt)
-            citations.append(RAGCitation(
-                chunk_id=chunk_id,
-                page=chunk.get("page"),
-                source=chunk.get("source"),
-            ))
-            remaining_chars -= len(excerpt)
 
-        if not excerpts:
+            # Normalize common PDF extraction artifacts without changing words.
+            source_text = source_text.replace("\x00", " ")
+            source_text = re.sub(r"[\u0000-\u0008\u000b\u000c\u000e-\u001f]", " ", source_text)
+            source_text = re.sub(r"[\t ]+", " ", source_text)
+            sentences = [
+                re.sub(r"^[\s•▪◦]+", "", part).strip()
+                for part in re.split(r"(?<=[.!?])\s+|\n+", source_text)
+            ]
+            scored = []
+            for sentence_index, sentence in enumerate(sentences):
+                sentence = sentence.strip(" -")
+                if len(sentence) < 12:
+                    continue
+                normalized_key = re.sub(r"\s+", " ", sentence).casefold()
+                if normalized_key in seen_sentences:
+                    continue
+                terms = _evidence_terms(sentence)
+                overlap = len(query_terms.intersection(terms))
+                if not is_overview and overlap == 0:
+                    continue
+                # Preserve source order for overview; for focused questions,
+                # rank sentences by query-term coverage then source order.
+                score = overlap / max(1, len(query_terms))
+                scored.append((score, sentence_index, sentence, normalized_key))
+
+            if is_overview:
+                candidates = sorted(scored, key=lambda item: item[1])[:4]
+            elif scored:
+                candidates = sorted(scored, key=lambda item: (-item[0], item[1]))[:3]
+            else:
+                # Retrieved chunks have already passed document retrieval. Keep
+                # one concise source excerpt from each chunk so outage fallback
+                # does not silently drop supporting pages from the answer.
+                candidates = sorted(
+                    [
+                        item for item in [
+                            (0.0, index, sentence, re.sub(r"\s+", " ", sentence).casefold())
+                            for index, sentence in enumerate(sentences)
+                            if len(sentence.strip()) >= 12
+                        ]
+                    ],
+                    key=lambda item: item[1],
+                )[:1]
+
+            for _score, sentence_index, sentence, normalized_key in candidates:
+                if normalized_key in seen_sentences:
+                    continue
+                selected.append((chunk_id, chunk, sentence, chunk_index, sentence_index))
+                seen_sentences.add(normalized_key)
+
+        if not selected:
+            # Keep the evidence visible if sentence splitting or query wording
+            # is unusual; this is still source text, not generated content.
+            for chunk_index, chunk in enumerate(retrieved_chunks):
+                text = re.sub(r"\s+", " ", str(chunk.get("page_content") or "")).strip()
+                chunk_id = str(chunk.get("chunk_id") or "").strip()
+                if text and chunk_id:
+                    selected.append((chunk_id, chunk, text[:900], chunk_index, 0))
+                if len(selected) >= 2:
+                    break
+
+        if not selected:
             return None
+
+        citations = []
+        evidence = []
+        answer_lines = []
+        cited_ids = set()
+        for chunk_id, chunk, sentence, _chunk_index, _sentence_index in selected[:8]:
+            if chunk_id not in cited_ids:
+                citations.append(RAGCitation(
+                    chunk_id=chunk_id,
+                    page=chunk.get("page"),
+                    source=chunk.get("source"),
+                ))
+                cited_ids.add(chunk_id)
+            answer_lines.append(f"• {sentence}")
+            evidence.append(RAGEvidence(
+                claim=sentence, quote=sentence, chunk_id=chunk_id,
+            ))
 
         answer_text = (
             "AI answer generation is temporarily unavailable. "
-            "Here are the relevant passages retrieved from your uploaded document:\n\n"
-            + "\n\n".join(excerpts)
+            "Here are the most relevant passages I could verify from your document:\n\n"
+            + "\n".join(answer_lines)
         )
         answer = RAGAnswer(
             answer=answer_text,
             citations=citations,
+            evidence=evidence,
             grounded=True,
             refusal_reason=None,
         )
         return LLMResult(text=answer_text, rag_answer=answer)
+
+    def expand_retrieval_queries(self, user_query: str, max_variants: int = 3) -> List[str]:
+        """Rewrite a natural-language question into source-friendly search variants.
+
+        This is query understanding only; it never answers the user. If the
+        provider is unavailable, retrieval safely falls back to the original
+        question.
+        """
+        if self._client is None or not user_query.strip():
+            return []
+        prompt = (
+            "Rewrite the user's question into at most three short, distinct "
+            "search queries that may match wording in a source document. "
+            "Preserve the user's intent. Include likely synonyms and alternate "
+            "phrasing, but do not invent facts or answer the question. "
+            "Return only a JSON array of strings.\nQuestion: " + user_query
+        )
+        try:
+            response = self._generate_with_fallback(
+                model=self.config.LLM_MODEL,
+                contents=prompt,
+                config=types.GenerateContentConfig(
+                    temperature=0,
+                    max_output_tokens=160,
+                    response_mime_type="application/json",
+                ),
+            )
+            payload = json.loads(response.text or "[]")
+            if not isinstance(payload, list):
+                return []
+            variants = []
+            for item in payload:
+                if isinstance(item, str):
+                    value = item.strip()
+                    if value and value.casefold() != user_query.casefold():
+                        variants.append(value[:240])
+                if len(variants) >= max_variants:
+                    break
+            return variants
+        except Exception as exc:
+            logger.info(
+                "RAG query expansion skipped (%s): %s",
+                type(exc).__name__, str(exc)[:240],
+            )
+            return []
 
     def generate_rag(
         self,
@@ -383,7 +540,40 @@ class LLMService:
             unknown_citation_ids = [
                 item for item in citation_ids if item not in allowed
             ]
-            if not answer.grounded or not citation_ids or unknown_citation_ids:
+            evidence = answer.evidence
+            evidence_errors = []
+            answer_sentences = [
+                sentence.strip() for sentence in re.split(r"(?<=[.!?])\s+", answer.answer)
+                if sentence.strip()
+            ]
+            evidence_chunk_ids = set()
+            for item in evidence:
+                source_chunk = allowed.get(item.chunk_id)
+                if source_chunk is None:
+                    evidence_errors.append("unknown_evidence_chunk")
+                    continue
+                source_text = re.sub(r"\s+", " ", str(source_chunk.get("page_content", ""))).strip().casefold()
+                quote = re.sub(r"\s+", " ", item.quote).strip().casefold()
+                if not quote or quote not in source_text:
+                    evidence_errors.append("non_verbatim_evidence")
+                if item.claim.casefold() not in strip_markdown(answer.answer).casefold():
+                    evidence_errors.append("evidence_claim_not_in_answer")
+                # Permit paraphrases and inferences, but require at least
+                # one meaningful concept from the claim to be anchored in its
+                # verbatim quote. This rejects unrelated claims attached to a
+                # genuine but irrelevant quotation.
+                claim_terms = _evidence_terms(item.claim)
+                quote_terms = _evidence_terms(item.quote)
+                if not claim_terms or not claim_terms.intersection(quote_terms):
+                    evidence_errors.append("evidence_quote_has_no_claim_overlap")
+                evidence_chunk_ids.add(item.chunk_id)
+            if len(evidence) < len(answer_sentences):
+                evidence_errors.append("answer_sentence_without_evidence")
+            if not evidence or any(item not in citation_ids for item in evidence_chunk_ids):
+                evidence_errors.append("evidence_not_cited")
+
+            if (not answer.grounded or not citation_ids or unknown_citation_ids
+                    or evidence_errors):
                 rejection_reasons = []
                 if not answer.grounded:
                     rejection_reasons.append("model_marked_ungrounded")
@@ -391,6 +581,7 @@ class LLMService:
                     rejection_reasons.append("missing_citations")
                 if unknown_citation_ids:
                     rejection_reasons.append("unknown_citation_ids")
+                rejection_reasons.extend(evidence_errors)
                 logger.warning(
                     "RAG answer refused [session: %s]: reasons=%s "
                     "model_grounded=%s refusal_reason=%s citation_ids=%s "
@@ -425,7 +616,9 @@ class LLMService:
         except Exception as exc:
             category = self.classify_generation_error(exc)
             if category == "transient":
-                extractive = self._build_extractive_rag_fallback(retrieved_chunks)
+                extractive = self._build_extractive_rag_fallback(
+                    retrieved_chunks, user_query=user_query
+                )
                 if extractive is not None:
                     logger.warning(
                         "Gemini temporarily unavailable [session: %s]; "
@@ -443,6 +636,42 @@ class LLMService:
     def client(self):
         """Expose the configured Gemini client for health/evaluation checks."""
         return self._client
+
+    def extract_text_from_pdf_page(self, image_bytes: bytes, page_number: int) -> str:
+        """Extract selectable text from a rendered PDF page using Gemini vision.
+
+        The caller controls which pages are sent and enforces a per-document
+        OCR page budget. Returned text is used as source material, not as an
+        answer to the user's question.
+        """
+        if self._client is None or not image_bytes:
+            return ""
+        prompt = (
+            "Transcribe all readable text from this PDF page exactly as shown. "
+            "Preserve headings, bullet points, numbers, dates, and table rows. "
+            "Do not summarize, explain, infer missing text, or add commentary. "
+            "If no readable text is present, return an empty string. "
+            f"This is page {page_number}."
+        )
+        try:
+            response = self._generate_with_fallback(
+                model=self.config.LLM_VISION_MODEL,
+                contents=[
+                    types.Part.from_text(text=prompt),
+                    types.Part.from_bytes(data=image_bytes, mime_type="image/png"),
+                ],
+                config=types.GenerateContentConfig(
+                    temperature=0,
+                    max_output_tokens=4096,
+                ),
+            )
+            return (response.text or "").strip()
+        except Exception as exc:
+            logger.warning(
+                "PDF OCR failed on page %s (%s): %s",
+                page_number, type(exc).__name__, str(exc)[:240],
+            )
+            return ""
 
     def generate_with_image(
         self,

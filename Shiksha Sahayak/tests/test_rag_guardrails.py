@@ -356,7 +356,7 @@ class RedisVectorPersistenceTests(unittest.TestCase):
             app.stt_service = Mock()
             app.tts_service = tts_service
 
-            def fake_load_pdf(_path):
+            def fake_load_pdf(_path, **_kwargs):
                 return [SimpleNamespace(page_content=current_pdf_text[0], metadata={"page": 1})]
 
             current_pdf_text = [""]
@@ -606,6 +606,7 @@ class GenerateRAGCitationValidationTests(unittest.TestCase):
         self._set_model_response(self._json.dumps({
             "answer": "Photosynthesis converts sunlight into glucose.",
             "citations": [{"chunk_id": "chunk-a1", "page": 2, "source": "biology.pdf"}],
+            "evidence": [{"claim": "Photosynthesis converts sunlight into glucose.", "quote": "Photosynthesis converts sunlight into glucose in chloroplasts.", "chunk_id": "chunk-a1"}],
             "grounded": True,
         }))
 
@@ -625,6 +626,7 @@ class GenerateRAGCitationValidationTests(unittest.TestCase):
         self._set_model_response(self._json.dumps({
             "answer": "**Photosynthesis** converts sunlight into glucose.",
             "citations": [{"chunk_id": "chunk-a1", "page": 2, "source": "biology.pdf"}],
+            "evidence": [{"claim": "Photosynthesis converts sunlight into glucose.", "quote": "Photosynthesis converts sunlight into glucose in chloroplasts.", "chunk_id": "chunk-a1"}],
             "grounded": True,
         }))
 
@@ -644,6 +646,24 @@ class GenerateRAGCitationValidationTests(unittest.TestCase):
         self.assertEqual(result.prompt_tokens, 120)
         self.assertEqual(result.cached_tokens, 30)
         self.assertEqual(result.completion_tokens, 25)
+
+    def test_verbatim_quote_cannot_support_an_unrelated_answer_claim(self):
+        self._set_model_response(self._json.dumps({
+            "answer": "Plants produce oxygen.",
+            "citations": [{"chunk_id": "chunk-a1", "page": 2, "source": "biology.pdf"}],
+            "evidence": [{
+                "claim": "Plants produce oxygen.",
+                "quote": "Photosynthesis converts sunlight into glucose in chloroplasts.",
+                "chunk_id": "chunk-a1",
+            }],
+            "grounded": True,
+        }))
+        result = self.service.generate_rag(
+            user_query="What does photosynthesis produce?",
+            retrieved_chunks=self.chunks,
+            session_id="session-unsupported-claim",
+        )
+        self._assert_refused(result)
 
     def test_fabricated_citation_is_rejected(self):
         self._set_model_response(self._json.dumps({
@@ -739,6 +759,7 @@ class GenerateRAGCitationValidationTests(unittest.TestCase):
                 {"chunk_id": "chunk-a2", "page": 999, "source": "forged-source.pdf"},
                 {"chunk_id": "chunk-a2", "page": 1, "source": "another-forged.pdf"},
             ],
+            "evidence": [{"claim": "Chlorophyll absorbs red and blue light.", "quote": "Chlorophyll absorbs red and blue wavelengths of light.", "chunk_id": "chunk-a2"}],
             "grounded": True,
         }))
 
@@ -786,6 +807,8 @@ class GenerateRAGCitationValidationTests(unittest.TestCase):
             [citation.source for citation in result.rag_answer.citations],
             ["biology.pdf", "biology.pdf"],
         )
+        self.assertEqual(len(result.rag_answer.evidence), 2)
+        self.assertTrue(all(item.quote == item.claim for item in result.rag_answer.evidence))
 
     def test_loaded_pdf_uses_one_based_pages_through_retrieval_and_citations(self):
         import os
@@ -827,8 +850,9 @@ class GenerateRAGCitationValidationTests(unittest.TestCase):
             # and ignore model-forged metadata.
             for hit, expected_page in ((first_hits[0], 1), (second_hits[0], 2)):
                 self._set_model_response(self._json.dumps({
-                    "answer": f"Supported answer for page {expected_page}.",
+                    "answer": hit["page_content"],
                     "citations": [{"chunk_id": hit["chunk_id"], "page": 99, "source": "forged.pdf"}],
+                    "evidence": [{"claim": hit["page_content"], "quote": hit["page_content"], "chunk_id": hit["chunk_id"]}],
                     "grounded": True,
                 }))
                 result = self.service.generate_rag(
@@ -839,7 +863,7 @@ class GenerateRAGCitationValidationTests(unittest.TestCase):
                 self.assertTrue(result.rag_answer.grounded)
                 self.assertEqual(len(result.rag_answer.citations), 1)
                 self.assertEqual(result.rag_answer.citations[0].page, expected_page)
-                self.assertEqual(result.rag_answer.citations[0].source, pdf_path)
+                self.assertEqual(result.rag_answer.citations[0].source, "biology.pdf")
 
     def test_legacy_zero_based_page_in_persisted_index_does_not_break_citation(self):
         legacy_db = SimpleNamespace(
@@ -858,6 +882,7 @@ class GenerateRAGCitationValidationTests(unittest.TestCase):
         self._set_model_response(self._json.dumps({
             "answer": "Photosynthesis uses light energy.",
             "citations": [{"chunk_id": hits[0]["chunk_id"], "page": 5, "source": "forged.pdf"}],
+            "evidence": [{"claim": "Photosynthesis uses light energy.", "quote": "Photosynthesis uses light energy.", "chunk_id": hits[0]["chunk_id"]}],
             "grounded": True,
         }))
         result = self.service.generate_rag(

@@ -3,6 +3,7 @@
 import hashlib
 import logging
 import re
+import time
 from types import SimpleNamespace
 
 from app.services.vector_store_service import VectorStoreService
@@ -42,7 +43,17 @@ class RAGService:
         self.vector_service = VectorStoreService(
             redis_client=redis_client, session_id=session_id
         )
+        load_started = time.perf_counter()
         self.vector_db = vector_db or self.vector_service.load_existing_db()
+        index_load_ms = (time.perf_counter() - load_started) * 1000
+        logger.info(
+            "RAG index initialization completed [backend=%s] loaded=%s "
+            "chunks=%d index_load_ms=%.2f",
+            self.vector_service.backend,
+            bool(self.vector_db),
+            len(getattr(self.vector_db, "documents", []) or []),
+            index_load_ms,
+        )
         self.active_document_name = getattr(self.vector_db, "document_name", None)
 
     def update_vector_db(self, vector_db):
@@ -55,7 +66,31 @@ class RAGService:
 
     @staticmethod
     def is_document_overview_query(user_query: str) -> bool:
-        return bool(DOCUMENT_OVERVIEW_INTENT.search(user_query or ""))
+        """Recognize whole-document overview requests despite casual wording.
+
+        Normalize punctuation/spacing first because browser chat queries often
+        omit helper words (for example, "this pdf about what ?"). Keep targeted
+        questions such as "what does the PDF say about SQL?" on normal retrieval.
+        """
+        query = re.sub(r"[^a-z0-9']+", " ", (user_query or "").lower())
+        query = re.sub(r"\s+", " ", query).strip()
+        if not query:
+            return False
+
+        document_term = r"(?:pdf|document|file|notes?)"
+        overview_term = r"(?:about|cover|covers|contain|contains|discuss|discusses)"
+        patterns = (
+            rf"\b{overview_term}\s+what\s*$",
+            rf"\bwhat\b.*\b{document_term}\b.*\b{overview_term}\s*$",
+            rf"\b{document_term}\b.*\b{overview_term}\s+(?:what)?\s*$",
+            rf"\b(?:summarize|summarise|summary|overview)\b",
+            rf"\b(?:describe|explain)\b.*\b{document_term}\b\s*$",
+            rf"\bexplain\b.*\babout\b.*\b{document_term}\b\s*$",
+            rf"\b(?:tell|give)\s+me\b.*\b(?:about|overview|summary)\b.*\b{document_term}\b",
+        )
+        if any(re.search(pattern, query) for pattern in patterns):
+            return True
+        return bool(DOCUMENT_OVERVIEW_INTENT.search(query))
 
     def _overview_documents(self):
         """Select representative stored chunks for a whole-document summary."""
@@ -81,7 +116,7 @@ class RAGService:
             for item in selected
         ]
 
-    def retrieve(self, user_query: str, k: int = 3):
+    def retrieve(self, user_query: str, k: int = 3, query_variants=None):
         if not self.vector_db:
             return []
 
@@ -91,9 +126,36 @@ class RAGService:
             # chunks from the already-uploaded document, never outside context.
             docs = self._overview_documents()
         else:
-            docs = self.vector_db.similarity_search(
-                query=user_query, k=k, min_score=0.075
-            )
+            # Search the original wording plus LLM-generated retrieval variants.
+            # Merge by source/page/content so repeated hits do not crowd out
+            # distinct evidence passages.
+            variants = [user_query]
+            for variant in query_variants or []:
+                cleaned = str(variant).strip()
+                if cleaned and cleaned.casefold() != user_query.casefold():
+                    variants.append(cleaned)
+            merged = {}
+            for variant in variants[:5]:
+                # The vector-store backend owns candidate relevance filtering.
+                # Do not tokenize or re-filter here: legacy/custom backends may
+                # not expose private token helpers, and a second lexical gate
+                # can discard useful paraphrase matches.
+                for rank, doc in enumerate(self.vector_db.similarity_search(
+                    query=variant, k=max(k, 3), min_score=0.01
+                )):
+                    metadata = dict(getattr(doc, "metadata", {}) or {})
+                    identity = (
+                        metadata.get("source"), metadata.get("page"),
+                        getattr(doc, "page_content", ""),
+                    )
+                    score = 1.0 / (rank + 1)
+                    if identity not in merged or score > merged[identity][0]:
+                        merged[identity] = (score, doc)
+            docs = [
+                item[1] for item in sorted(
+                    merged.values(), key=lambda item: item[0], reverse=True
+                )[:k]
+            ]
 
         results = []
         for doc in docs:

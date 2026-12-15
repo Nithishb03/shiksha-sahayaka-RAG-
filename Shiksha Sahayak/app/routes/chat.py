@@ -9,6 +9,7 @@ import hashlib
 import logging
 import os
 import tempfile
+import time
 from datetime import datetime
 from typing import Dict, Optional, Tuple
 
@@ -287,8 +288,31 @@ def ingest_documents():
             source_fingerprint, document_name=original_name
         )
         if vector_db is None:
-            docs = DocumentLoaderService.load_single_pdf(upload_path)
-            chunks = TextSplitterService.chunk_documents(docs)
+            ocr_enabled = bool(current_app.config.get('PDF_OCR_ENABLED', True))
+            ocr_page_limit = int(current_app.config.get('PDF_OCR_MAX_PAGES', 10))
+            llm_service = getattr(current_app, "llm_service", None)
+            ocr_callback = (
+                getattr(llm_service, "extract_text_from_pdf_page", None)
+                if ocr_enabled and ocr_page_limit > 0 else None
+            )
+            docs = DocumentLoaderService.load_single_pdf(
+                upload_path,
+                ocr_callback=ocr_callback,
+                max_ocr_pages=ocr_page_limit if ocr_callback else 0,
+            )
+            # The loader sees a random temporary path; citations must retain
+            # the filename supplied by the user, never the internal temp name.
+            for document in docs:
+                metadata = dict(getattr(document, "metadata", {}) or {})
+                metadata["source"] = original_name
+                document.metadata = metadata
+            extracted_pages = sum(
+                1 for doc in docs if str(getattr(doc, "page_content", "")).strip()
+            )
+            total_pages = len(docs)
+            chunks = TextSplitterService.chunk_documents(
+                [doc for doc in docs if str(getattr(doc, "page_content", "")).strip()]
+            )
             vector_db = vector_service.create_and_save_db(
                 chunks, document_name=original_name,
                 source_fingerprint=source_fingerprint,
@@ -311,10 +335,35 @@ def ingest_documents():
         # The index is already persisted under this session's isolated key.
         # Do not attach a mutable, process-global RAG service to the Flask app.
         current_app.memory_service.clear_conversation(session_id)
+        # Derive counts from persisted page metadata as well, so duplicate
+        # uploads report page counts rather than incorrectly counting chunks.
+        page_numbers = {
+            int(item.get("metadata", {}).get("page"))
+            for item in vector_db.documents
+            if str(item.get("metadata", {}).get("page", "")).isdigit()
+            and int(item.get("metadata", {}).get("page")) > 0
+        }
+        persisted_total_pages = max(
+            [int(item.get("metadata", {}).get("total_pages", 0) or 0)
+             for item in vector_db.documents] + [len(page_numbers)]
+        )
+        reported_total_pages = locals().get("total_pages", persisted_total_pages)
+        reported_extracted_pages = locals().get("extracted_pages", len(page_numbers))
         return jsonify({
             'status': 'ok', 'count': len(vector_db.documents),
             'document': original_name, 'duplicate': vector_db.ingestion_skipped,
+            'pages': reported_total_pages,
+            'extracted_pages': reported_extracted_pages,
+            'chunks': len(vector_db.documents),
+            'ocr_pages': sum(1 for item in vector_db.documents if item.get('metadata', {}).get('extraction_status') == 'ocr'),
+            'extraction_warning': (
+                f"Text was extracted from {reported_extracted_pages} of {reported_total_pages} pages."
+                if reported_extracted_pages < reported_total_pages else None
+            ),
         })
+    except ValueError as exc:
+        current_app.logger.warning("PDF ingestion rejected: %s", exc)
+        return jsonify({'error': str(exc)}), 400
     except Exception:
         current_app.logger.exception('PDF ingestion failed')
         return jsonify({'error': 'PDF ingestion failed. Check the file and persistent storage configuration.'}), 500
@@ -385,14 +434,21 @@ def _process_text_query(
             RAGService.is_document_overview_query(user_text),
         )
         try:
+            # Retrieval must remain local and fast. Calling Gemini to rewrite
+            # every query added a full network round-trip before retrieval and
+            # made document lookup appear to take ~20 seconds. Search the
+            # original query directly; lexical normalization + BM25/TF-IDF
+            # already run locally. Answer generation happens only after hits.
+            retrieval_started = time.perf_counter()
             chunks = rag_service.retrieve(user_text)
+            retrieval_ms = (time.perf_counter() - retrieval_started) * 1000
             vector_key_suffix = rag_service.vector_service.redis_key[-12:]
             current_app.logger.info(
-                "Document index loaded [session_tag=%s] redis_key_suffix=%s "
-                "index_present=%s stored_chunks=%d retrieved_chunks=%d",
+                "Document retrieval timing [session_tag=%s] redis_key_suffix=%s "
+                "index_present=%s stored_chunks=%d retrieved_chunks=%d elapsed_ms=%.1f",
                 session_tag, vector_key_suffix, has_active_document,
                 len(getattr(rag_service.vector_db, 'documents', []) or []),
-                len(chunks),
+                len(chunks), retrieval_ms,
             )
         except Exception:
             current_app.logger.exception(
@@ -401,9 +457,15 @@ def _process_text_query(
             chunks = []
 
     if chunks:
+        generation_started = time.perf_counter()
         llm_result = llm_service.generate_rag(
             user_query=user_text, retrieved_chunks=chunks,
             session_id=session_id,
+        )
+        current_app.logger.info(
+            "Document answer generation timing [session_tag=%s] elapsed_ms=%.1f",
+            hashlib.sha256(session_id.encode('utf-8')).hexdigest()[:12],
+            (time.perf_counter() - generation_started) * 1000,
         )
         rag_answer = getattr(llm_result, 'rag_answer', None)
         current_app.logger.info(
