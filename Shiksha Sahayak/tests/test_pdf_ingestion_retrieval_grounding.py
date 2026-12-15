@@ -55,6 +55,93 @@ class PdfExtractionIntegrityTests(unittest.TestCase):
                     DocumentLoaderService.load_single_pdf(str(path))
 
 
+class PdfOcrFallbackTests(unittest.TestCase):
+    def test_ocr_recovers_empty_page_without_replacing_selectable_text(self):
+        import sys
+
+        fake_pixmap = SimpleNamespace(tobytes=lambda _kind: b"rendered-page")
+        fake_page = SimpleNamespace(get_pixmap=lambda **_kwargs: fake_pixmap)
+        fake_document = SimpleNamespace(
+            __getitem__=lambda self, index: fake_page,
+            close=lambda: None,
+        )
+        fake_document.__class__ = type(
+            "FakePdfDocument",
+            (),
+            {
+                "__getitem__": lambda self, index: fake_page,
+                "close": lambda self: None,
+            },
+        )
+        fake_fitz = SimpleNamespace(
+            open=lambda _path: fake_document,
+            Matrix=lambda *_args: object(),
+        )
+        reader = SimpleNamespace(pages=[
+            SimpleNamespace(extract_text=lambda: "Selectable text on page one."),
+            SimpleNamespace(extract_text=lambda: ""),
+        ])
+        callback_calls = []
+
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "mixed.pdf"
+            path.write_bytes(b"%PDF-1.7 test")
+            with patch("PyPDF2.PdfReader", return_value=reader), \
+                 patch.dict(sys.modules, {"fitz": fake_fitz}):
+                docs = DocumentLoaderService.load_single_pdf(
+                    str(path),
+                    ocr_callback=lambda image, page: (
+                        callback_calls.append((image, page)) or "OCR text from page two."
+                    ),
+                    max_ocr_pages=1,
+                )
+
+        self.assertEqual(docs[0].page_content, "Selectable text on page one.")
+        self.assertEqual(docs[0].metadata["extraction_status"], "extracted")
+        self.assertEqual(docs[1].page_content, "OCR text from page two.")
+        self.assertEqual(docs[1].metadata["extraction_status"], "ocr")
+        self.assertEqual(callback_calls, [(b"rendered-page", 2)])
+
+    def test_ocr_page_budget_is_enforced(self):
+        import sys
+
+        fake_pixmap = SimpleNamespace(tobytes=lambda _kind: b"page")
+        fake_page = SimpleNamespace(get_pixmap=lambda **_kwargs: fake_pixmap)
+        fake_document = type(
+            "FakePdfDocument",
+            (),
+            {
+                "__getitem__": lambda self, index: fake_page,
+                "close": lambda self: None,
+            },
+        )()
+        fake_fitz = SimpleNamespace(
+            open=lambda _path: fake_document,
+            Matrix=lambda *_args: object(),
+        )
+        reader = SimpleNamespace(pages=[
+            SimpleNamespace(extract_text=lambda: ""),
+            SimpleNamespace(extract_text=lambda: ""),
+        ])
+        calls = []
+
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "scanned.pdf"
+            path.write_bytes(b"%PDF-1.7 test")
+            with patch("PyPDF2.PdfReader", return_value=reader), \
+                 patch.dict(sys.modules, {"fitz": fake_fitz}):
+                with self.assertRaisesRegex(ValueError, "No readable text"):
+                    DocumentLoaderService.load_single_pdf(
+                        str(path),
+                        ocr_callback=lambda image, page: (
+                            calls.append(page) or ""
+                        ),
+                        max_ocr_pages=1,
+                    )
+
+        self.assertEqual(calls, [1])
+
+
 class RetrievalPrecisionTests(unittest.TestCase):
     def _db(self):
         docs = [
