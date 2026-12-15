@@ -347,7 +347,7 @@ class LLMService:
             "about", "overview", "summarize", "summary", "document", "pdf",
             "file", "notes", "content",
         }
-        is_overview = not query_terms or bool(query_terms.issubset(overview_terms))
+        is_overview = not query_terms or query_terms.issubset(overview_terms)
         selected = []
         seen_sentences = set()
 
@@ -384,8 +384,22 @@ class LLMService:
 
             if is_overview:
                 candidates = sorted(scored, key=lambda item: item[1])[:4]
-            else:
+            elif scored:
                 candidates = sorted(scored, key=lambda item: (-item[0], item[1]))[:3]
+            else:
+                # Retrieved chunks have already passed document retrieval. Keep
+                # one concise source excerpt from each chunk so outage fallback
+                # does not silently drop supporting pages from the answer.
+                candidates = sorted(
+                    [
+                        item for item in [
+                            (0.0, index, sentence, re.sub(r"\\s+", " ", sentence).casefold())
+                            for index, sentence in enumerate(sentences)
+                            if len(sentence.strip()) >= 12
+                        ]
+                    ],
+                    key=lambda item: item[1],
+                )[:1]
 
             for _score, sentence_index, sentence, normalized_key in candidates:
                 if normalized_key in seen_sentences:
