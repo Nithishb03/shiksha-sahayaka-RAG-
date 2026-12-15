@@ -95,7 +95,8 @@ class LocalVectorDB:
         """Normalize searchable terms and remove English stop words."""
         tokens = re.findall(r"[a-z0-9]+", (text or "").lower())
         normalized = []
-        domain_stop_words = {"pdf", "uploaded", "upload", "document", "documents", "file", "files", "notes", "note", "according", "say"}\n        question_stop_words = {"what", "when", "where", "why", "how", "does", "did", "do", "is", "are", "was", "were", "there", "should", "could", "would", "can", "many", "much", "happens", "required", "topics", "covered", "please", "tell"}
+        domain_stop_words = {"pdf", "uploaded", "upload", "document", "documents", "file", "files", "notes", "note", "according", "say"}
+        question_stop_words = {"what", "when", "where", "why", "how", "does", "did", "do", "is", "are", "was", "were", "there", "should", "could", "would", "can", "many", "much", "happens", "required", "topics", "covered", "please", "tell"}
         for token in tokens:
             if len(token) <= 1 or token in ENGLISH_STOP_WORDS or token in domain_stop_words or token in question_stop_words:
                 continue
