@@ -72,6 +72,25 @@ class LocalVectorDB:
         self.query_cache_size = max(0, int(configured_size))
         self._query_vector_cache = OrderedDict()
         self._query_cache_lock = threading.Lock()
+        # Build BM25 statistics once per index, not on every user query.
+        # The previous implementation re-tokenized every chunk and rebuilt
+        # document frequencies for every request, making retrieval scale
+        # unnecessarily with corpus size.
+        self._document_tokens = [
+            self._tokens(item.get("page_content", "")) for item in self.documents
+        ]
+        self._document_token_sets = [set(tokens) for tokens in self._document_tokens]
+        self._document_term_frequencies = [
+            Counter(tokens) for tokens in self._document_tokens
+        ]
+        self._document_lengths = [len(tokens) for tokens in self._document_tokens]
+        self._average_document_length = (
+            sum(self._document_lengths) / len(self._document_lengths)
+            if self._document_lengths else 0.0
+        )
+        self._document_frequency = Counter()
+        for terms in self._document_token_sets:
+            self._document_frequency.update(terms)
 
     def _get_query_vector(self, query: str):
         """Transform a query once and reuse its vector for repeated searches."""
@@ -110,40 +129,27 @@ class LocalVectorDB:
         return normalized
 
     def _bm25_rank(self, query: str, limit: int):
-        """Rank stored chunks with a dependency-free BM25 keyword retriever."""
+        """Rank chunks using BM25 statistics precomputed when the index loads."""
         query_terms = set(self._tokens(query))
-        if not query_terms:
+        if not query_terms or not self._average_document_length:
             return []
 
-        tokenized = [self._tokens(item.get("page_content", "")) for item in self.documents]
-        lengths = [len(tokens) for tokens in tokenized]
-        non_empty_lengths = [length for length in lengths if length]
-        if not non_empty_lengths:
-            return []
-        average_length = sum(non_empty_lengths) / len(non_empty_lengths)
-        document_frequency = Counter()
-        term_frequencies = []
-        for tokens in tokenized:
-            frequencies = Counter(tokens)
-            term_frequencies.append(frequencies)
-            document_frequency.update(set(frequencies))
-
-        total_documents = len(tokenized)
+        total_documents = len(self._document_tokens)
         k1, b = 1.5, 0.75
         scored = []
-        for index, frequencies in enumerate(term_frequencies):
+        for index, frequencies in enumerate(self._document_term_frequencies):
             score = 0.0
-            doc_length = lengths[index]
+            doc_length = self._document_lengths[index]
             for term in query_terms:
                 frequency = frequencies.get(term, 0)
                 if not frequency:
                     continue
-                df = document_frequency[term]
+                df = self._document_frequency[term]
                 inverse_frequency = math.log(
                     1.0 + (total_documents - df + 0.5) / (df + 0.5)
                 )
                 denominator = frequency + k1 * (
-                    1.0 - b + b * doc_length / average_length
+                    1.0 - b + b * doc_length / self._average_document_length
                 )
                 score += inverse_frequency * (
                     frequency * (k1 + 1.0) / denominator
@@ -181,9 +187,9 @@ class LocalVectorDB:
         # the meaningful terms in at least one searched phrasing.
         eligible_indexes = set()
         required_coverage = 1.0 if len(query_terms) == 1 else 0.5
-        for index, document in enumerate(self.documents):
-            document_terms = set(self._tokens(document.get("page_content", "")))
-            overlap = len(set(query_terms).intersection(document_terms))
+        query_term_set = set(query_terms)
+        for index, document_terms in enumerate(self._document_token_sets):
+            overlap = len(query_term_set.intersection(document_terms))
             if overlap and overlap / len(query_terms) >= required_coverage:
                 eligible_indexes.add(index)
 
@@ -214,8 +220,8 @@ class LocalVectorDB:
                         "score": float(fused_score),
                         "retrieval_method": "tfidf_bm25_rrf",
                         "query_term_coverage": (
-                            len(set(query_terms).intersection(
-                                set(self._tokens(doc.get("page_content", "")))
+                            len(query_term_set.intersection(
+                                self._document_token_sets[index]
                             )) / len(query_terms)
                         ),
                     },
