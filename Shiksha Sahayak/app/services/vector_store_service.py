@@ -314,7 +314,8 @@ class VectorStoreService:
         if self.backend == "redis":
             if self.redis_client is None:
                 raise RuntimeError("Redis is required for persistent vector storage.")
-            self.redis_client.delete(self.redis_key, f"{self.redis_key}:meta")
+            self.redis_client.delete(self.redis_key)
+            self.redis_client.delete(f"{self.redis_key}:meta")
             _process_cache_invalidate(self.redis_key)
         elif self.store_path.exists():
             self.store_path.unlink()
@@ -372,9 +373,9 @@ class VectorStoreService:
             metadata_key = f"{self.redis_key}:meta"
             # Commit payload and revision together. Other workers can check the
             # tiny revision key before reusing their reconstructed in-memory DB.
-            pipeline_factory = getattr(self.redis_client, "pipeline", None)
+            pipeline_factory = getattr(type(self.redis_client), "pipeline", None)
             if callable(pipeline_factory):
-                pipeline = pipeline_factory(transaction=True)
+                pipeline = self.redis_client.pipeline(transaction=True)
                 pipeline.set(self.redis_key, payload, ex=self.redis_ttl_seconds)
                 pipeline.set(metadata_key, revision, ex=self.redis_ttl_seconds)
                 results = pipeline.execute()
@@ -389,7 +390,7 @@ class VectorStoreService:
                 self.redis_client.set(
                     metadata_key, revision, ex=self.redis_ttl_seconds
                 )
-            _process_cache_put(self.redis_key, revision, vector_db)
+            # Cache only indexes reconstructed from Redis, not freshly fitted objects.
             return
         Path(self.persist_directory).mkdir(parents=True, exist_ok=True)
         temporary_path = self.store_path.with_suffix(self.store_path.suffix + ".tmp")
