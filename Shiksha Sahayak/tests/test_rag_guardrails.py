@@ -647,6 +647,24 @@ class GenerateRAGCitationValidationTests(unittest.TestCase):
         self.assertEqual(result.cached_tokens, 30)
         self.assertEqual(result.completion_tokens, 25)
 
+    def test_verbatim_quote_cannot_support_an_unrelated_answer_claim(self):
+        self._set_model_response(self._json.dumps({
+            "answer": "Plants produce oxygen.",
+            "citations": [{"chunk_id": "chunk-a1", "page": 2, "source": "biology.pdf"}],
+            "evidence": [{
+                "claim": "Plants produce oxygen.",
+                "quote": "Photosynthesis converts sunlight into glucose in chloroplasts.",
+                "chunk_id": "chunk-a1",
+            }],
+            "grounded": True,
+        }))
+        result = self.service.generate_rag(
+            user_query="What does photosynthesis produce?",
+            retrieved_chunks=self.chunks,
+            session_id="session-unsupported-claim",
+        )
+        self._assert_refused(result)
+
     def test_fabricated_citation_is_rejected(self):
         self._set_model_response(self._json.dumps({
             "answer": "Plants convert sunlight into glucose.",
