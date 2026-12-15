@@ -4,6 +4,7 @@ These tests run in CI against the Redis service container and are skipped locall
 when VECTOR_STORE_TEST_REDIS_URL is not configured.
 """
 
+import json
 import os
 import tempfile
 import time
@@ -12,6 +13,8 @@ import uuid
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
+
+from sklearn.feature_extraction.text import TfidfVectorizer
 
 import redis
 
@@ -66,9 +69,18 @@ class RedisVectorStoreIntegrationTests(unittest.TestCase):
         )
 
         reader = VectorStoreService(redis_client=self.client, session_id="alice-roundtrip")
-        restored = reader.load_existing_db()
+        # Version 2 stores the CSR matrix; loading must not re-transform all
+        # document text on every request.
+        with patch.object(
+            TfidfVectorizer,
+            "transform",
+            autospec=True,
+            side_effect=AssertionError("matrix should be restored directly"),
+        ):
+            restored = reader.load_existing_db()
 
         self.assertIsNotNone(restored)
+        self.assertEqual((restored.matrix != original.matrix).nnz, 0)
         self.assertEqual(restored.document_name, "biology.pdf")
         self.assertEqual(restored.content_fingerprint, original.content_fingerprint)
         self.assertEqual(restored.source_fingerprint, "sha256-biology-pdf")
@@ -88,6 +100,41 @@ class RedisVectorStoreIntegrationTests(unittest.TestCase):
         self.assertTrue(hits)
         self.assertEqual(hits[0]["page"], 1)
         self.assertEqual(hits[0]["source"], "biology.pdf")
+
+
+    def test_legacy_redis_index_rebuilds_matrix_and_remains_readable(self):
+        chunks = [
+            SimpleNamespace(
+                page_content="Photosynthesis converts sunlight into glucose.",
+                metadata={"page": 1, "source": "biology.pdf"},
+            ),
+            SimpleNamespace(
+                page_content="Plant roots absorb water from soil.",
+                metadata={"page": 2, "source": "biology.pdf"},
+            ),
+        ]
+        writer = VectorStoreService(redis_client=self.client, session_id="legacy-format")
+        writer.create_and_save_db(chunks, document_name="biology.pdf")
+        payload = json.loads(self.client.get(writer.redis_key))
+        self.assertEqual(payload["version"], 2)
+        payload["version"] = 1
+        payload.pop("matrix")
+        self.client.set(writer.redis_key, json.dumps(payload), ex=60)
+
+        reader = VectorStoreService(redis_client=self.client, session_id="legacy-format")
+        original_transform = TfidfVectorizer.transform
+        with patch.object(
+            TfidfVectorizer,
+            "transform",
+            autospec=True,
+            side_effect=original_transform,
+        ) as transform:
+            restored = reader.load_existing_db()
+
+        self.assertIsNotNone(restored)
+        transform.assert_called_once()
+        self.assertEqual(restored.matrix.shape[0], len(chunks))
+        self.assertTrue(restored.similarity_search("photosynthesis sunlight"))
 
     def test_real_redis_ttl_set_refresh_read_and_expiration(self):
         chunks_v1 = [
