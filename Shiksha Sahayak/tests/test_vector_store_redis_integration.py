@@ -20,7 +20,7 @@ import redis
 
 from app.config import AppConfig
 from app.services.rag_service import RAGService
-from app.services.vector_store_service import VectorStoreService
+from app.services.vector_store_service import VectorStoreService, _process_cache_invalidate
 
 
 REDIS_URL = os.getenv("VECTOR_STORE_TEST_REDIS_URL")
@@ -327,6 +327,42 @@ class RedisVectorStoreIntegrationTests(unittest.TestCase):
                     document_name="large.pdf",
                 )
             self.assertIsNone(self.client.get(service.redis_key))
+
+
+    def test_process_cache_skips_payload_download_and_refreshes_on_new_revision(self):
+        first_chunks = [
+            SimpleNamespace(page_content="Photosynthesis converts sunlight into glucose.", metadata={"page": 1}),
+            SimpleNamespace(page_content="Plant roots absorb water from soil.", metadata={"page": 2}),
+        ]
+        writer = VectorStoreService(redis_client=self.client, session_id="process-cache")
+        writer.create_and_save_db(first_chunks, document_name="biology.pdf")
+
+        reader = VectorStoreService(redis_client=self.client, session_id="process-cache")
+        first = reader.load_existing_db()
+        self.assertEqual(len(first.documents), 2)
+
+        original_get = self.client.get
+        with patch.object(self.client, "get", wraps=original_get) as get_spy:
+            cached = reader.load_existing_db()
+        self.assertIs(cached, first)
+        # A cache hit reads only the small revision key, not the matrix payload.
+        get_spy.assert_called_once_with(f"{reader.redis_key}:meta")
+
+        second_chunks = [
+            SimpleNamespace(page_content="Electromagnetism describes electric and magnetic fields.", metadata={"page": 1}),
+        ]
+        writer.create_and_save_db(second_chunks, document_name="physics.pdf")
+        # Simulate a different worker performing the upload: this worker's
+        # local entry is not updated, but its Redis revision check must detect it.
+        _process_cache_invalidate(reader.redis_key)
+        with patch.object(self.client, "get", wraps=original_get) as get_spy:
+            refreshed = reader.load_existing_db()
+        self.assertEqual(len(refreshed.documents), 1)
+        self.assertEqual(refreshed.document_name, "physics.pdf")
+        self.assertEqual(get_spy.call_count, 2)
+        self.assertEqual(get_spy.call_args_list[0].args[0], f"{reader.redis_key}:meta")
+        self.assertEqual(get_spy.call_args_list[1].args[0], reader.redis_key)
+
 
 
 if __name__ == "__main__":

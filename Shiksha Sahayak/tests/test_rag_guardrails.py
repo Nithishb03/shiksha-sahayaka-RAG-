@@ -234,7 +234,7 @@ class RedisVectorPersistenceTests(unittest.TestCase):
             ).load_existing_db()
 
         self.assertNotEqual(alice.redis_key, bob.redis_key)
-        self.assertEqual(len(redis_client.values), 2)
+        self.assertEqual(len(redis_client.values), 4)
         self.assertEqual(alice_restored.document_name, "biology.pdf")
         self.assertEqual(bob_restored.document_name, "physics.pdf")
         self.assertTrue(alice_restored.similarity_search("photosynthesis"))
@@ -413,8 +413,10 @@ class RedisVectorPersistenceTests(unittest.TestCase):
             service = VectorStoreService(redis_client=redis_client, session_id="session-ttl")
             service.create_and_save_db(chunks, document_name="biology.pdf")
 
-            self.assertEqual(redis_client.set_calls[-1], (service.redis_key, 1800))
+            self.assertIn((service.redis_key, 1800), redis_client.set_calls)
+            self.assertIn((service.redis_key + ":meta", 1800), redis_client.set_calls)
             self.assertEqual(redis_client.ttl(service.redis_key), 1800)
+            self.assertEqual(redis_client.ttl(service.redis_key + ":meta"), 1800)
 
             redis_client.advance_time(1799)
             self.assertIsNotNone(

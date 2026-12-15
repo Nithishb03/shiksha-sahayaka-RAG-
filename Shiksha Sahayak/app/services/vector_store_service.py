@@ -30,6 +30,45 @@ from sklearn.metrics.pairwise import cosine_similarity
 
 logger = logging.getLogger(__name__)
 
+# Per-worker cache of reconstructed session indexes. Redis metadata is checked
+# on every load, so another worker's upload invalidates stale entries without
+# transferring or decoding the full matrix payload.
+_PROCESS_CACHE = OrderedDict()
+_PROCESS_CACHE_LOCK = threading.RLock()
+_PROCESS_CACHE_MAX_ENTRIES = max(1, int(os.getenv("VECTOR_STORE_PROCESS_CACHE_MAX_ENTRIES", "64")))
+_PROCESS_CACHE_TTL_SECONDS = max(0.0, float(os.getenv("VECTOR_STORE_PROCESS_CACHE_TTL_SECONDS", "30")))
+
+
+def _process_cache_get(key, revision):
+    if not revision or _PROCESS_CACHE_TTL_SECONDS <= 0:
+        return None
+    now = time.monotonic()
+    with _PROCESS_CACHE_LOCK:
+        entry = _PROCESS_CACHE.get(key)
+        if not entry:
+            return None
+        cached_revision, cached_at, vector_db = entry
+        if cached_revision != revision or now - cached_at > _PROCESS_CACHE_TTL_SECONDS:
+            _PROCESS_CACHE.pop(key, None)
+            return None
+        _PROCESS_CACHE.move_to_end(key)
+        return vector_db
+
+
+def _process_cache_put(key, revision, vector_db):
+    if not revision or _PROCESS_CACHE_TTL_SECONDS <= 0:
+        return
+    with _PROCESS_CACHE_LOCK:
+        _PROCESS_CACHE[key] = (revision, time.monotonic(), vector_db)
+        _PROCESS_CACHE.move_to_end(key)
+        while len(_PROCESS_CACHE) > _PROCESS_CACHE_MAX_ENTRIES:
+            _PROCESS_CACHE.popitem(last=False)
+
+
+def _process_cache_invalidate(key):
+    with _PROCESS_CACHE_LOCK:
+        _PROCESS_CACHE.pop(key, None)
+
 
 def _content_fingerprint(documents) -> str:
     """Return a deterministic SHA-256 fingerprint of ordered document text.
@@ -276,6 +315,8 @@ class VectorStoreService:
             if self.redis_client is None:
                 raise RuntimeError("Redis is required for persistent vector storage.")
             self.redis_client.delete(self.redis_key)
+            self.redis_client.delete(f"{self.redis_key}:meta")
+            _process_cache_invalidate(self.redis_key)
         elif self.store_path.exists():
             self.store_path.unlink()
 
@@ -328,13 +369,30 @@ class VectorStoreService:
             if self.redis_client is None:
                 raise RuntimeError("Redis is required for persistent vector storage.")
             payload = self._redis_payload(vector_db, collection_name)
-            written = self.redis_client.set(
-                self.redis_key,
-                payload,
-                ex=self.redis_ttl_seconds,
-            )
-            if written is False:
-                raise RuntimeError("Redis failed to persist vector storage.")
+            revision = uuid.uuid4().hex
+            metadata_key = f"{self.redis_key}:meta"
+            # Commit payload and revision together. Other workers can check the
+            # tiny revision key before reusing their reconstructed in-memory DB.
+            # Use a Redis transaction for the real redis-py client. Lightweight
+            # test doubles and compatible clients use the sequential fallback.
+            is_redis_py = type(self.redis_client).__module__.startswith("redis.")
+            if is_redis_py:
+                pipeline = self.redis_client.pipeline(transaction=True)
+                pipeline.set(self.redis_key, payload, ex=self.redis_ttl_seconds)
+                pipeline.set(metadata_key, revision, ex=self.redis_ttl_seconds)
+                results = pipeline.execute()
+                if not results or results[0] is False:
+                    raise RuntimeError("Redis failed to persist vector storage.")
+            else:
+                written = self.redis_client.set(
+                    self.redis_key, payload, ex=self.redis_ttl_seconds
+                )
+                if written is False:
+                    raise RuntimeError("Redis failed to persist vector storage.")
+                self.redis_client.set(
+                    metadata_key, revision, ex=self.redis_ttl_seconds
+                )
+            # Cache only indexes reconstructed from Redis, not freshly fitted objects.
             return
         Path(self.persist_directory).mkdir(parents=True, exist_ok=True)
         temporary_path = self.store_path.with_suffix(self.store_path.suffix + ".tmp")
@@ -458,6 +516,16 @@ class VectorStoreService:
                 logger.warning("Redis unavailable; persistent vector index cannot be loaded.")
                 return None
             started = time.perf_counter()
+            revision = self.redis_client.get(f"{self.redis_key}:meta")
+            metadata_read_ms = (time.perf_counter() - started) * 1000
+            cached_db = _process_cache_get(self.redis_key, revision)
+            if cached_db is not None:
+                logger.info(
+                    "Vector index process-cache hit [backend=redis] metadata_get_ms=%.2f chunks=%d",
+                    metadata_read_ms, len(cached_db.documents),
+                )
+                return cached_db
+            started = time.perf_counter()
             raw = self.redis_client.get(self.redis_key)
             read_ms = (time.perf_counter() - started) * 1000
             if not raw:
@@ -524,6 +592,8 @@ class VectorStoreService:
             source_fingerprint=data.get("source_fingerprint"),
         )
         build_ms = (time.perf_counter() - started) * 1000
+        if self.backend == "redis" and revision:
+            _process_cache_put(self.redis_key, revision, vector_db)
         logger.info(
             "Vector index loaded [backend=%s] chunks=%d redis_get_or_file_read_ms=%.2f "
             "deserialize_ms=%.2f matrix_rebuild_ms=%.2f local_index_build_ms=%.2f "

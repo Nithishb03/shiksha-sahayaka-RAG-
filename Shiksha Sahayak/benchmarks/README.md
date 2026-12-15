@@ -150,3 +150,19 @@ time, and repeated full-restore mean/p50/p95/max. It does not reuse a
 `LocalVectorDB` object between loads. No performance thresholds are enforced
 in CI because timing depends on machine and Redis conditions. Results are
 measurements, not a promise that one format wins for every corpus.
+
+
+## Redis process-local restore cache
+
+The Redis vector store now keeps a bounded, short-lived in-process copy of
+reconstructed indexes. Each load checks a small per-session revision key first.
+If the revision matches, the worker reuses its existing TF-IDF matrix and BM25
+statistics without downloading or decoding the large JSON payload. Writes update
+the payload and revision atomically with Redis transactions, so a new upload
+invalidates cached copies across workers on the next request.
+
+The cache is bounded (default 64 session indexes) and expires entries after
+30 seconds. Tune with `VECTOR_STORE_PROCESS_CACHE_MAX_ENTRIES` and
+`VECTOR_STORE_PROCESS_CACHE_TTL_SECONDS`. Setting the TTL to `0` disables
+the process-local cache. Legacy Redis records without a revision key remain
+readable; their first load follows the normal restore path.
