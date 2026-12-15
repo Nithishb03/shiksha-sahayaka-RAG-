@@ -72,11 +72,17 @@ class RetrievalPrecisionTests(unittest.TestCase):
         self.assertIn("9:30 AM", results[0].page_content)
         self.assertGreaterEqual(results[0].metadata["query_term_coverage"], 0.5)
 
-    def test_multi_term_query_rejects_single_accidental_overlap(self):
+    def test_sparse_retrieval_returns_candidates_without_hard_coverage_gate(self):
         results = self._db().similarity_search(
             "cafeteria interview schedule 9:30", k=3, min_score=0.0
         )
-        self.assertEqual(results, [])
+        # Candidate retrieval must not discard every passage just because the
+        # user's phrasing contains terms absent from the source.
+        self.assertTrue(results)
+        self.assertTrue(any(
+            "9:30 AM" in result.page_content or "cafeteria" in result.page_content
+            for result in results
+        ))
 
     def test_exact_single_term_name_query_still_works(self):
         docs = [
@@ -273,6 +279,19 @@ class DocumentOverviewRetrievalTests(unittest.TestCase):
                 "what does the PDF say about SQL?"
             )
         )
+
+    def test_query_variant_recovers_paraphrased_question(self):
+        hits = self.rag.retrieve(
+            "What should I prepare?",
+            query_variants=["What items should I bring to the campus?"],
+            k=2,
+        )
+        self.assertTrue(hits)
+        self.assertTrue(any(
+            "AI build round" in hit["page_content"]
+            or "Technical round" in hit["page_content"]
+            for hit in hits
+        ))
 
 
 if __name__ == "__main__":
