@@ -330,44 +330,104 @@ class LLMService:
         return RAGAnswer.model_validate(normalized)
 
     @staticmethod
-    def _build_extractive_rag_fallback(retrieved_chunks: List[Dict]):
-        """Return retrieved source text with trusted citations when Gemini is unavailable.
+    def _build_extractive_rag_fallback(
+        retrieved_chunks: List[Dict], user_query: str = ""
+    ):
+        """Build a concise, query-focused answer from retrieved source sentences.
 
-        This is deliberately extractive: it does not invent a paraphrased answer.
-        It gives the user the exact retrieved passages and makes the provider
-        outage explicit, while preserving the same chunk-level citation contract.
+        This fallback is used only for transient provider failures. It remains
+        extractive: every displayed sentence is copied from a retrieved chunk
+        and receives the same chunk citation/evidence record.
         """
-        if RAGAnswer is None or RAGCitation is None:
+        if RAGAnswer is None or RAGCitation is None or RAGEvidence is None:
             return None
 
-        excerpts = []
+        query_terms = _evidence_terms(user_query)
+        overview_terms = {
+            "about", "overview", "summarize", "summary", "document", "pdf",
+            "file", "notes", "content",
+        }
+        is_overview = not query_terms or bool(query_terms.issubset(overview_terms))
+        selected = []
+        seen_sentences = set()
+
+        for chunk_index, chunk in enumerate(retrieved_chunks):
+            source_text = str(chunk.get("page_content") or "").strip()
+            chunk_id = str(chunk.get("chunk_id") or "").strip()
+            if not source_text or not chunk_id:
+                continue
+
+            # Normalize common PDF extraction artifacts without changing words.
+            source_text = source_text.replace("\\x00", " ")
+            source_text = re.sub(r"[\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f]", " ", source_text)
+            source_text = re.sub(r"[\\t ]+", " ", source_text)
+            sentences = [
+                re.sub(r"^[\\s•▪◦]+", "", part).strip()
+                for part in re.split(r"(?<=[.!?])\\s+|\\n+", source_text)
+            ]
+            scored = []
+            for sentence_index, sentence in enumerate(sentences):
+                sentence = sentence.strip(" -")
+                if len(sentence) < 12:
+                    continue
+                normalized_key = re.sub(r"\\s+", " ", sentence).casefold()
+                if normalized_key in seen_sentences:
+                    continue
+                terms = _evidence_terms(sentence)
+                overlap = len(query_terms.intersection(terms))
+                if not is_overview and overlap == 0:
+                    continue
+                # Preserve source order for overview; for focused questions,
+                # rank sentences by query-term coverage then source order.
+                score = overlap / max(1, len(query_terms))
+                scored.append((score, sentence_index, sentence, normalized_key))
+
+            if is_overview:
+                candidates = sorted(scored, key=lambda item: item[1])[:4]
+            else:
+                candidates = sorted(scored, key=lambda item: (-item[0], item[1]))[:3]
+
+            for _score, sentence_index, sentence, normalized_key in candidates:
+                if normalized_key in seen_sentences:
+                    continue
+                selected.append((chunk_id, chunk, sentence, chunk_index, sentence_index))
+                seen_sentences.add(normalized_key)
+
+        if not selected:
+            # Keep the evidence visible if sentence splitting or query wording
+            # is unusual; this is still source text, not generated content.
+            for chunk_index, chunk in enumerate(retrieved_chunks):
+                text = re.sub(r"\\s+", " ", str(chunk.get("page_content") or "")).strip()
+                chunk_id = str(chunk.get("chunk_id") or "").strip()
+                if text and chunk_id:
+                    selected.append((chunk_id, chunk, text[:900], chunk_index, 0))
+                if len(selected) >= 2:
+                    break
+
+        if not selected:
+            return None
+
         citations = []
         evidence = []
-        remaining_chars = 6000
-        for chunk in retrieved_chunks:
-            text = str(chunk.get("page_content") or "").strip()
-            chunk_id = str(chunk.get("chunk_id") or "").strip()
-            if not text or not chunk_id or remaining_chars <= 0:
-                continue
-            excerpt = text[:remaining_chars]
-            excerpts.append(excerpt)
-            citations.append(RAGCitation(
-                chunk_id=chunk_id,
-                page=chunk.get("page"),
-                source=chunk.get("source"),
-            ))
+        answer_lines = []
+        cited_ids = set()
+        for chunk_id, chunk, sentence, _chunk_index, _sentence_index in selected[:8]:
+            if chunk_id not in cited_ids:
+                citations.append(RAGCitation(
+                    chunk_id=chunk_id,
+                    page=chunk.get("page"),
+                    source=chunk.get("source"),
+                ))
+                cited_ids.add(chunk_id)
+            answer_lines.append(f"• {sentence}")
             evidence.append(RAGEvidence(
-                claim=excerpt, quote=excerpt, chunk_id=chunk_id,
+                claim=sentence, quote=sentence, chunk_id=chunk_id,
             ))
-            remaining_chars -= len(excerpt)
-
-        if not excerpts:
-            return None
 
         answer_text = (
             "AI answer generation is temporarily unavailable. "
-            "Here are the relevant passages retrieved from your uploaded document:\n\n"
-            + "\n\n".join(excerpts)
+            "Here are the most relevant passages I could verify from your document:\\n\\n"
+            + "\\n".join(answer_lines)
         )
         answer = RAGAnswer(
             answer=answer_text,
@@ -542,7 +602,7 @@ class LLMService:
         except Exception as exc:
             category = self.classify_generation_error(exc)
             if category == "transient":
-                extractive = self._build_extractive_rag_fallback(retrieved_chunks)
+                extractive = self._build_extractive_rag_fallback(\n                    retrieved_chunks, user_query=user_query\n                )
                 if extractive is not None:
                     logger.warning(
                         "Gemini temporarily unavailable [session: %s]; "
