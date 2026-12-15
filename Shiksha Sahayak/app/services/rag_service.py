@@ -74,6 +74,7 @@ class RAGService:
             rf"\b{document_term}\b.*\b{overview_term}\s+(?:what)?\s*$",
             rf"\b(?:summarize|summarise|summary|overview)\b",
             rf"\b(?:describe|explain)\b.*\b{document_term}\b\s*$",
+            rf"\bexplain\b.*\babout\b.*\b{document_term}\b\s*$",
             rf"\b(?:tell|give)\s+me\b.*\b(?:about|overview|summary)\b.*\b{document_term}\b",
         )
         if any(re.search(pattern, query) for pattern in patterns):
