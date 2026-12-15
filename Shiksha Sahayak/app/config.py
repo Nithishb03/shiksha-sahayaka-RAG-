@@ -39,6 +39,8 @@ def _build_env_values() -> dict:
         'SECRET_KEY': os.getenv('FLASK_SECRET_KEY') or (None if is_prod else secrets.token_urlsafe(32)),
         'DEBUG': False if is_prod else os.getenv('FLASK_DEBUG', 'false').strip().lower() in {'1', 'true', 'yes', 'on'},
         'MAX_PDF_SIZE': int(os.getenv('MAX_PDF_SIZE', str(16 * 1024 * 1024))),
+        'PDF_OCR_ENABLED': os.getenv('PDF_OCR_ENABLED', 'true').strip().lower() in {'1', 'true', 'yes', 'on'},
+        'PDF_OCR_MAX_PAGES': max(0, int(os.getenv('PDF_OCR_MAX_PAGES', '10'))),
         'VECTOR_STORE_BACKEND': vector_store_backend,
         'VECTOR_STORE_REDIS_KEY': os.getenv('VECTOR_STORE_REDIS_KEY', 'shiksha_sahayaka:vector_store:v1'),
         'VECTOR_STORE_MAX_BYTES': int(os.getenv('VECTOR_STORE_MAX_BYTES', str(8 * 1024 * 1024))),
@@ -69,6 +71,8 @@ class AppConfig:
     SECRET_KEY: Optional[str] = _INITIAL_ENV['SECRET_KEY']
     DEBUG: bool = _INITIAL_ENV['DEBUG']
     MAX_PDF_SIZE: int = _INITIAL_ENV['MAX_PDF_SIZE']
+    PDF_OCR_ENABLED: bool = _INITIAL_ENV['PDF_OCR_ENABLED']
+    PDF_OCR_MAX_PAGES: int = _INITIAL_ENV['PDF_OCR_MAX_PAGES']
     VECTOR_STORE_BACKEND: str = _INITIAL_ENV['VECTOR_STORE_BACKEND']
     VECTOR_STORE_REDIS_KEY: str = _INITIAL_ENV['VECTOR_STORE_REDIS_KEY']
     VECTOR_STORE_MAX_BYTES: int = _INITIAL_ENV['VECTOR_STORE_MAX_BYTES']
