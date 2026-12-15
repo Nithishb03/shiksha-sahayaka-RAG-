@@ -317,17 +317,34 @@ def ingest_documents():
         # The index is already persisted under this session's isolated key.
         # Do not attach a mutable, process-global RAG service to the Flask app.
         current_app.memory_service.clear_conversation(session_id)
+        # Derive counts from persisted page metadata as well, so duplicate
+        # uploads report page counts rather than incorrectly counting chunks.
+        page_numbers = {
+            int(item.get("metadata", {}).get("page"))
+            for item in vector_db.documents
+            if str(item.get("metadata", {}).get("page", "")).isdigit()
+            and int(item.get("metadata", {}).get("page")) > 0
+        }
+        persisted_total_pages = max(
+            [int(item.get("metadata", {}).get("total_pages", 0) or 0)
+             for item in vector_db.documents] + [len(page_numbers)]
+        )
+        reported_total_pages = locals().get("total_pages", persisted_total_pages)
+        reported_extracted_pages = locals().get("extracted_pages", len(page_numbers))
         return jsonify({
             'status': 'ok', 'count': len(vector_db.documents),
             'document': original_name, 'duplicate': vector_db.ingestion_skipped,
-            'pages': locals().get('total_pages', len(vector_db.documents)),
-            'extracted_pages': locals().get('extracted_pages', len(vector_db.documents)),
+            'pages': reported_total_pages,
+            'extracted_pages': reported_extracted_pages,
             'chunks': len(vector_db.documents),
             'extraction_warning': (
-                f"Text was extracted from {extracted_pages} of {total_pages} pages."
-                if 'total_pages' in locals() and extracted_pages < total_pages else None
+                f"Text was extracted from {reported_extracted_pages} of {reported_total_pages} pages."
+                if reported_extracted_pages < reported_total_pages else None
             ),
         })
+    except ValueError as exc:
+        current_app.logger.warning("PDF ingestion rejected: %s", exc)
+        return jsonify({'error': str(exc)}), 400
     except Exception:
         current_app.logger.exception('PDF ingestion failed')
         return jsonify({'error': 'PDF ingestion failed. Check the file and persistent storage configuration.'}), 500
