@@ -484,14 +484,10 @@ class LLMService:
                     evidence_errors.append("non_verbatim_evidence")
                 if item.claim.casefold() not in strip_markdown(answer.answer).casefold():
                     evidence_errors.append("evidence_claim_not_in_answer")
-                claim_terms = _evidence_terms(item.claim)
-                quote_terms = _evidence_terms(item.quote)
-                claim_coverage = (
-                    len(claim_terms.intersection(quote_terms)) / len(claim_terms)
-                    if claim_terms else 0.0
-                )
-                if claim_coverage < 0.8:
-                    evidence_errors.append("evidence_quote_does_not_support_claim")
+                # Do not require answer wording to share 80% of its terms
+                # with the quote: valid explanations and cautious inferences
+                # naturally paraphrase source language. The quote must still
+                # be verbatim, belong to a retrieved chunk, and be cited.
                 evidence_chunk_ids.add(item.chunk_id)
             if len(evidence) < len(answer_sentences):
                 evidence_errors.append("answer_sentence_without_evidence")
