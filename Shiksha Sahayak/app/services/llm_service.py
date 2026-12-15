@@ -358,19 +358,19 @@ class LLMService:
                 continue
 
             # Normalize common PDF extraction artifacts without changing words.
-            source_text = source_text.replace("\\x00", " ")
-            source_text = re.sub(r"[\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f]", " ", source_text)
-            source_text = re.sub(r"[\\t ]+", " ", source_text)
+            source_text = source_text.replace("\x00", " ")
+            source_text = re.sub(r"[\u0000-\u0008\u000b\u000c\u000e-\u001f]", " ", source_text)
+            source_text = re.sub(r"[\t ]+", " ", source_text)
             sentences = [
-                re.sub(r"^[\\s•▪◦]+", "", part).strip()
-                for part in re.split(r"(?<=[.!?])\\s+|\\n+", source_text)
+                re.sub(r"^[\s•▪◦]+", "", part).strip()
+                for part in re.split(r"(?<=[.!?])\s+|\n+", source_text)
             ]
             scored = []
             for sentence_index, sentence in enumerate(sentences):
                 sentence = sentence.strip(" -")
                 if len(sentence) < 12:
                     continue
-                normalized_key = re.sub(r"\\s+", " ", sentence).casefold()
+                normalized_key = re.sub(r"\s+", " ", sentence).casefold()
                 if normalized_key in seen_sentences:
                     continue
                 terms = _evidence_terms(sentence)
