@@ -175,11 +175,23 @@ class LocalVectorDB:
         ]
         bm25_ranked = self._bm25_rank(query, candidate_limit)
 
-        # Do not apply a hard query-term coverage gate here. Natural-language
-        # questions often use different words from the source (for example,
-        # "what should I prepare?" vs "what should I bring?"). The LLM needs
-        # plausible candidates to interpret; relevance is decided downstream
-        # from the supplied evidence, not by literal word overlap alone.
+        # Keep a small lexical anchor to prevent generic question words from
+        # retrieving an entire unrelated page. Query expansion supplies
+        # synonyms for paraphrases, so a candidate must match at least half of
+        # the meaningful terms in at least one searched phrasing.
+        eligible_indexes = set()
+        required_coverage = 1.0 if len(query_terms) == 1 else 0.5
+        for index, document in enumerate(self.documents):
+            document_terms = set(self._tokens(document.get("page_content", "")))
+            overlap = len(set(query_terms).intersection(document_terms))
+            if overlap and overlap / len(query_terms) >= required_coverage:
+                eligible_indexes.add(index)
+
+        tfidf_indexes = [index for index in tfidf_indexes if index in eligible_indexes]
+        bm25_ranked = [
+            (index, score) for index, score in bm25_ranked
+            if index in eligible_indexes
+        ]
 
         # RRF avoids adding raw cosine and BM25 scores, which use different scales.
         rrf_scores = {}
