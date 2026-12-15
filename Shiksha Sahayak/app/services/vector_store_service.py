@@ -180,7 +180,7 @@ class LocalVectorDB:
         required_coverage = (
             1.0 if len(query_terms) == 1
             else 0.5 if len(query_terms) == 2
-            else 0.5
+            else 0.67
         )
         eligible_indexes = set()
         for index, document in enumerate(self.documents):
