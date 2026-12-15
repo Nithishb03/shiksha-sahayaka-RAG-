@@ -11,6 +11,7 @@ from sklearn.feature_extraction.text import TfidfVectorizer
 from app.services.document_loader import DocumentLoaderService
 from app.services.vector_store_service import LocalVectorDB
 from app.services.llm_service import LLMService
+from app.services.text_splitter_service import TextSplitterService
 
 
 class PdfExtractionIntegrityTests(unittest.TestCase):
