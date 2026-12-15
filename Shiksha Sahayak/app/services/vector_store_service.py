@@ -365,6 +365,13 @@ class VectorStoreService:
             return None
 
         existing_db.document_name = document_name or existing_db.document_name
+        # A byte-identical re-upload can use the fitted index, but citations
+        # must display the filename from the current upload, not the first one.
+        if document_name:
+            for document in existing_db.documents:
+                metadata = dict(document.get("metadata", {}) or {})
+                metadata["source"] = document_name
+                document["metadata"] = metadata
         existing_db.ingestion_skipped = True
         self._write_store(existing_db, collection_name)
         logger.info("Identical source PDF detected; skipped extraction and chunking (%s).", existing_db.document_name)
