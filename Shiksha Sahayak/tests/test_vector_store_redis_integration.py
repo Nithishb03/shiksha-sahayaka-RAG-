@@ -116,9 +116,9 @@ class RedisVectorStoreIntegrationTests(unittest.TestCase):
         writer = VectorStoreService(redis_client=self.client, session_id="legacy-format")
         writer.create_and_save_db(chunks, document_name="biology.pdf")
         payload = json.loads(self.client.get(writer.redis_key))
-        self.assertEqual(payload["version"], 2)
+        self.assertEqual(payload["version"], 3)
         payload["version"] = 1
-        payload.pop("matrix")
+        payload.pop("matrix_npz_b64")
         self.client.set(writer.redis_key, json.dumps(payload), ex=60)
 
         reader = VectorStoreService(redis_client=self.client, session_id="legacy-format")
@@ -133,6 +133,41 @@ class RedisVectorStoreIntegrationTests(unittest.TestCase):
 
         self.assertIsNotNone(restored)
         transform.assert_called_once()
+        self.assertEqual(restored.matrix.shape[0], len(chunks))
+        self.assertTrue(restored.similarity_search("photosynthesis sunlight"))
+
+
+    def test_version_two_redis_index_remains_readable(self):
+        chunks = [
+            SimpleNamespace(
+                page_content="Photosynthesis converts sunlight into glucose.",
+                metadata={"page": 1, "source": "biology.pdf"},
+            ),
+            SimpleNamespace(
+                page_content="Plant roots absorb water from soil.",
+                metadata={"page": 2, "source": "biology.pdf"},
+            ),
+        ]
+        writer = VectorStoreService(redis_client=self.client, session_id="v2-format")
+        writer.create_and_save_db(chunks, document_name="biology.pdf")
+        payload = json.loads(self.client.get(writer.redis_key))
+        self.assertEqual(payload["version"], 3)
+        # Convert the current payload into the previous JSON-list matrix format.
+        matrix = writer.load_existing_db().matrix.tocsr()
+        payload["version"] = 2
+        payload.pop("matrix_npz_b64")
+        payload["matrix"] = {
+            "data": matrix.data.tolist(),
+            "indices": matrix.indices.tolist(),
+            "indptr": matrix.indptr.tolist(),
+            "shape": list(matrix.shape),
+        }
+        self.client.set(writer.redis_key, json.dumps(payload), ex=60)
+
+        restored = VectorStoreService(
+            redis_client=self.client, session_id="v2-format"
+        ).load_existing_db()
+        self.assertIsNotNone(restored)
         self.assertEqual(restored.matrix.shape[0], len(chunks))
         self.assertTrue(restored.similarity_search("photosynthesis sunlight"))
 
