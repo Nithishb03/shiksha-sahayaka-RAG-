@@ -62,25 +62,27 @@ class RAGService:
         questions such as "what does the PDF say about SQL?" on normal retrieval.
         """
         query = re.sub(r"[^a-z0-9']+", " ", (user_query or "").lower())
-        query = re.sub(r"\\s+", " ", query).strip()
+        query = re.sub(r"\s+", " ", query).strip()
         if not query:
             return False
 
         document_term = r"(?:pdf|document|file|notes?)"
         overview_term = r"(?:about|cover|covers|contain|contains|discuss|discusses)"
         patterns = (
-            rf"\\b{overview_term}\\s+what\\s*$",
-            rf"\\bwhat\\b.*\\b{document_term}\\b.*\\b{overview_term}\\s*$",
-            rf"\\b{document_term}\\b.*\\b{overview_term}\\s+(?:what)?\\s*$",
-            rf"\\b(?:summarize|summarise|summary|overview)\\b",
-            rf"\\b(?:describe|explain)\\b.*\\b{document_term}\\b\\s*$",
-            rf"\\b(?:tell|give)\\s+me\\b.*\\b(?:about|overview|summary)\\b.*\\b{document_term}\\b",
+            rf"\b{overview_term}\s+what\s*$",
+            rf"\bwhat\b.*\b{document_term}\b.*\b{overview_term}\s*$",
+            rf"\b{document_term}\b.*\b{overview_term}\s+(?:what)?\s*$",
+            rf"\b(?:summarize|summarise|summary|overview)\b",
+            rf"\b(?:describe|explain)\b.*\b{document_term}\b\s*$",
+            rf"\b(?:tell|give)\s+me\b.*\b(?:about|overview|summary)\b.*\b{document_term}\b",
         )
         if any(re.search(pattern, query) for pattern in patterns):
             # A subject after "about" means this is a focused question, not
             # a request to summarize the complete document.
-            about_match = re.search(r"\\babout\\s+(.+)$", query)
-            if about_match and about_match.group(1).strip() not in {"what", "the document", "the pdf", "this document", "this pdf"}:
+            about_match = re.search(r"\babout\s+(.+)$", query)
+            if about_match and about_match.group(1).strip() not in {
+                "what", "the document", "the pdf", "this document", "this pdf"
+            }:
                 return False
             return True
         return bool(DOCUMENT_OVERVIEW_INTENT.search(query))
