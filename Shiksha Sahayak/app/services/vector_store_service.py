@@ -4,6 +4,7 @@ TF-IDF keeps retrieval local. Content fingerprints let repeated uploads reuse
 an existing fitted index instead of rebuilding it.
 """
 
+import base64
 import hashlib
 import logging
 import json
@@ -11,10 +12,11 @@ import math
 import re
 from collections import Counter
 import numpy as np
-from scipy.sparse import csr_matrix
+from scipy.sparse import csr_matrix, load_npz, save_npz
 import os
 import pickle
 import threading
+from io import BytesIO
 import time
 import uuid
 from collections import OrderedDict
@@ -290,18 +292,17 @@ class VectorStoreService:
 
     def _redis_payload(self, vector_db, collection_name):
         vectorizer = vector_db.vectorizer
-        matrix = vector_db.matrix.tocsr()
+        matrix_buffer = BytesIO()
+        # Store a compressed CSR matrix in the JSON envelope to reduce Redis
+        # payload size without rebuilding the matrix on each request.
+        save_npz(matrix_buffer, vector_db.matrix.tocsr(), compressed=True)
+        matrix_encoded = base64.b64encode(matrix_buffer.getvalue()).decode("ascii")
         payload = {
-            "version": 2,
+            "version": 3,
             "documents": vector_db.documents,
             "vocabulary": vectorizer.vocabulary_,
             "idf": vectorizer.idf_.tolist(),
-            "matrix": {
-                "data": matrix.data.tolist(),
-                "indices": matrix.indices.tolist(),
-                "indptr": matrix.indptr.tolist(),
-                "shape": list(matrix.shape),
-            },
+            "matrix_npz_b64": matrix_encoded,
             "document_name": vector_db.document_name,
             "content_fingerprint": vector_db.content_fingerprint,
             "source_fingerprint": vector_db.source_fingerprint,
@@ -468,7 +469,7 @@ class VectorStoreService:
             started = time.perf_counter()
             data = json.loads(raw)
             version = data.get("version")
-            if version not in {1, 2}:
+            if version not in {1, 2, 3}:
                 raise ValueError("Unsupported Redis vector-store format.")
             params = dict(data["vectorizer"])
             params["ngram_range"] = tuple(params["ngram_range"])
@@ -479,7 +480,12 @@ class VectorStoreService:
             documents = data["documents"]
             decode_ms = (time.perf_counter() - started) * 1000
             started = time.perf_counter()
-            if version == 2:
+            if version == 3:
+                encoded_matrix = base64.b64decode(
+                    data["matrix_npz_b64"], validate=True
+                )
+                matrix = load_npz(BytesIO(encoded_matrix)).tocsr()
+            elif version == 2:
                 stored_matrix = data["matrix"]
                 matrix = csr_matrix(
                     (
