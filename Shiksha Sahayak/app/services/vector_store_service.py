@@ -95,15 +95,15 @@ class LocalVectorDB:
         """Normalize searchable terms and remove English stop words."""
         tokens = re.findall(r"[a-z0-9]+", (text or "").lower())
         normalized = []
-        domain_stop_words = {"pdf", "uploaded", "upload", "document", "documents", "file", "files", "notes", "note", "according", "say"}
+        domain_stop_words = {"pdf", "uploaded", "upload", "document", "documents", "file", "files", "notes", "note", "according", "say"}\n        question_stop_words = {"what", "when", "where", "why", "how", "does", "did", "do", "is", "are", "was", "were", "there", "should", "could", "would", "can", "many", "much", "happens", "required", "topics", "covered", "please", "tell"}
         for token in tokens:
-            if len(token) <= 1 or token in ENGLISH_STOP_WORDS or token in domain_stop_words:
+            if len(token) <= 1 or token in ENGLISH_STOP_WORDS or token in domain_stop_words or token in question_stop_words:
                 continue
             # Small deterministic normalization handles common singular/plural
             # mismatches without introducing a heavyweight NLP dependency.
             if len(token) > 4 and token.endswith("ies"):
                 token = token[:-3] + "y"
-            elif len(token) > 4 and token.endswith("s") and not token.endswith("ss"):
+            elif len(token) > 4 and token.endswith("s") and not token.endswith(("ss", "sis")):
                 token = token[:-1]
             normalized.append(token)
         return normalized
