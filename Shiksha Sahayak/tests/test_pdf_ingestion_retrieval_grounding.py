@@ -110,6 +110,65 @@ class VerbatimEvidenceValidationTests(unittest.TestCase):
 
 
 
+class ExtractiveFallbackTests(unittest.TestCase):
+    def test_focused_question_returns_only_relevant_verbatim_sentences(self):
+        chunks = [
+            {
+                "chunk_id": "schedule-page-1",
+                "source": "shadowfax.pdf",
+                "page": 1,
+                "page_content": (
+                    "AI build round runs from 8:30 AM to 9:30 AM. "
+                    "Interviews start at 9:30 AM. "
+                    "Bring your laptop, charger, GitHub login, and photo ID."
+                ),
+            },
+        ]
+
+        result = LLMService._build_extractive_rag_fallback(
+            chunks, user_query="When does the AI build round start?"
+        )
+
+        self.assertIsNotNone(result)
+        self.assertIn("AI build round runs from 8:30 AM to 9:30 AM.", result.text)
+        self.assertNotIn("Bring your laptop", result.text)
+        self.assertEqual(len(result.rag_answer.citations), 1)
+        self.assertEqual(result.rag_answer.citations[0].source, "shadowfax.pdf")
+        self.assertTrue(all(
+            item.quote in chunks[0]["page_content"]
+            for item in result.rag_answer.evidence
+        ))
+
+    def test_overview_fallback_is_concise_and_keeps_citations(self):
+        chunks = [
+            {
+                "chunk_id": "overview-1",
+                "source": "shadowfax.pdf",
+                "page": 1,
+                "page_content": (
+                    "Shadowfax campus intern hiring. "
+                    "AI build round starts at 8:30 AM. "
+                    "Technical round two covers CS basics and SQL. "
+                    "Bring a laptop and photo ID. "
+                    "The submission requires at least 3 commits."
+                ),
+            },
+        ]
+
+        result = LLMService._build_extractive_rag_fallback(
+            chunks, user_query="What is this PDF about?"
+        )
+
+        self.assertIsNotNone(result)
+        self.assertLess(len(result.text), len(chunks[0]["page_content"]) + 180)
+        self.assertIn("AI build round starts at 8:30 AM.", result.text)
+        self.assertEqual(len(result.rag_answer.citations), 1)
+        self.assertEqual(
+            len(result.rag_answer.evidence),
+            len([line for line in result.text.splitlines() if line.startswith("• ")]),
+        )
+
+
 class ShadowfaxPdfRegressionTests(unittest.TestCase):
     """Retrieval checks based on text extracted from the uploaded Shadowfax PDF."""
 
