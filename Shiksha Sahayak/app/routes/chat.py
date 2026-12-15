@@ -9,6 +9,7 @@ import hashlib
 import logging
 import os
 import tempfile
+import time
 from datetime import datetime
 from typing import Dict, Optional, Tuple
 
@@ -288,6 +289,12 @@ def ingest_documents():
         )
         if vector_db is None:
             docs = DocumentLoaderService.load_single_pdf(upload_path)
+            # The loader sees a random temporary path; citations must retain
+            # the filename supplied by the user, never the internal temp name.
+            for document in docs:
+                metadata = dict(getattr(document, "metadata", {}) or {})
+                metadata["source"] = original_name
+                document.metadata = metadata
             extracted_pages = sum(
                 1 for doc in docs if str(getattr(doc, "page_content", "")).strip()
             )
@@ -415,28 +422,21 @@ def _process_text_query(
             RAGService.is_document_overview_query(user_text),
         )
         try:
-            # Expand the question into source-friendly paraphrases before
-            # sparse retrieval. If Gemini is unavailable, the method returns
-            # an empty list and the original query is still searched.
-            expand_query = getattr(llm_service, "expand_retrieval_queries", None)
-            query_variants = (
-                expand_query(user_text) if callable(expand_query) else []
-            )
-            if not isinstance(query_variants, list):
-                query_variants = []
-            if query_variants:
-                chunks = rag_service.retrieve(
-                    user_text, query_variants=query_variants
-                )
-            else:
-                chunks = rag_service.retrieve(user_text)
+            # Retrieval must remain local and fast. Calling Gemini to rewrite
+            # every query added a full network round-trip before retrieval and
+            # made document lookup appear to take ~20 seconds. Search the
+            # original query directly; lexical normalization + BM25/TF-IDF
+            # already run locally. Answer generation happens only after hits.
+            retrieval_started = time.perf_counter()
+            chunks = rag_service.retrieve(user_text)
+            retrieval_ms = (time.perf_counter() - retrieval_started) * 1000
             vector_key_suffix = rag_service.vector_service.redis_key[-12:]
             current_app.logger.info(
-                "Document index loaded [session_tag=%s] redis_key_suffix=%s "
-                "index_present=%s stored_chunks=%d retrieved_chunks=%d",
+                "Document retrieval timing [session_tag=%s] redis_key_suffix=%s "
+                "index_present=%s stored_chunks=%d retrieved_chunks=%d elapsed_ms=%.1f",
                 session_tag, vector_key_suffix, has_active_document,
                 len(getattr(rag_service.vector_db, 'documents', []) or []),
-                len(chunks),
+                len(chunks), retrieval_ms,
             )
         except Exception:
             current_app.logger.exception(
@@ -445,9 +445,15 @@ def _process_text_query(
             chunks = []
 
     if chunks:
+        generation_started = time.perf_counter()
         llm_result = llm_service.generate_rag(
             user_query=user_text, retrieved_chunks=chunks,
             session_id=session_id,
+        )
+        current_app.logger.info(
+            "Document answer generation timing [session_tag=%s] elapsed_ms=%.1f",
+            hashlib.sha256(session_id.encode('utf-8')).hexdigest()[:12],
+            (time.perf_counter() - generation_started) * 1000,
         )
         rag_answer = getattr(llm_result, 'rag_answer', None)
         current_app.logger.info(
