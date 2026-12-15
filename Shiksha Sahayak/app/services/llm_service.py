@@ -393,7 +393,7 @@ class LLMService:
                 candidates = sorted(
                     [
                         item for item in [
-                            (0.0, index, sentence, re.sub(r"\\s+", " ", sentence).casefold())
+                            (0.0, index, sentence, re.sub(r"\s+", " ", sentence).casefold())
                             for index, sentence in enumerate(sentences)
                             if len(sentence.strip()) >= 12
                         ]
@@ -411,7 +411,7 @@ class LLMService:
             # Keep the evidence visible if sentence splitting or query wording
             # is unusual; this is still source text, not generated content.
             for chunk_index, chunk in enumerate(retrieved_chunks):
-                text = re.sub(r"\\s+", " ", str(chunk.get("page_content") or "")).strip()
+                text = re.sub(r"\s+", " ", str(chunk.get("page_content") or "")).strip()
                 chunk_id = str(chunk.get("chunk_id") or "").strip()
                 if text and chunk_id:
                     selected.append((chunk_id, chunk, text[:900], chunk_index, 0))
@@ -440,8 +440,8 @@ class LLMService:
 
         answer_text = (
             "AI answer generation is temporarily unavailable. "
-            "Here are the most relevant passages I could verify from your document:\\n\\n"
-            + "\\n".join(answer_lines)
+            "Here are the most relevant passages I could verify from your document:\n\n"
+            + "\n".join(answer_lines)
         )
         answer = RAGAnswer(
             answer=answer_text,
