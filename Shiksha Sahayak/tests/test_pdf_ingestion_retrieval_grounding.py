@@ -51,7 +51,7 @@ class PdfExtractionIntegrityTests(unittest.TestCase):
             path = Path(directory) / "scanned.pdf"
             path.write_bytes(b"%PDF-1.7 test")
             with patch.object(PyPDF2, "PdfReader", return_value=reader):
-                with self.assertRaisesRegex(ValueError, "OCR is required"):
+                with self.assertRaisesRegex(ValueError, "No readable text"):
                     DocumentLoaderService.load_single_pdf(str(path))
 
 
