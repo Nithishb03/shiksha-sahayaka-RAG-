@@ -105,7 +105,7 @@ class RAGService:
             for item in selected
         ]
 
-    def retrieve(self, user_query: str, k: int = 3):
+    def retrieve(self, user_query: str, k: int = 3, query_variants=None):
         if not self.vector_db:
             return []
 
@@ -115,9 +115,32 @@ class RAGService:
             # chunks from the already-uploaded document, never outside context.
             docs = self._overview_documents()
         else:
-            docs = self.vector_db.similarity_search(
-                query=user_query, k=k, min_score=0.075
-            )
+            # Search the original wording plus LLM-generated retrieval variants.
+            # Merge by source/page/content so repeated hits do not crowd out
+            # distinct evidence passages.
+            variants = [user_query]
+            for variant in query_variants or []:
+                cleaned = str(variant).strip()
+                if cleaned and cleaned.casefold() != user_query.casefold():
+                    variants.append(cleaned)
+            merged = {}
+            for variant in variants[:5]:
+                for rank, doc in enumerate(self.vector_db.similarity_search(
+                    query=variant, k=max(k, 3), min_score=0.01
+                )):
+                    metadata = dict(getattr(doc, "metadata", {}) or {})
+                    identity = (
+                        metadata.get("source"), metadata.get("page"),
+                        getattr(doc, "page_content", ""),
+                    )
+                    score = 1.0 / (rank + 1)
+                    if identity not in merged or score > merged[identity][0]:
+                        merged[identity] = (score, doc)
+            docs = [
+                item[1] for item in sorted(
+                    merged.values(), key=lambda item: item[0], reverse=True
+                )[:k]
+            ]
 
         results = []
         for doc in docs:
