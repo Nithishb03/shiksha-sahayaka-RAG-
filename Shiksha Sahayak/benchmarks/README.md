@@ -120,3 +120,33 @@ This is evaluation-only. Do not add transformer dependencies to production or
 replace the active retriever unless the hybrid method improves retrieval
 quality on independently verified data and its CPU latency/RAM costs are
 acceptable. Compare per-query wins and regressions, not only aggregate metrics.
+
+
+## Measure Redis vector-store payload and restore latency
+
+The Redis restore benchmark compares the three formats supported by the
+production loader: legacy version 1 (rebuild the matrix from text), version 2
+(JSON CSR arrays), and version 3 (compressed NPZ matrix). It uses the actual
+`VectorStoreService._redis_payload` serializer and `load_existing_db` loader.
+
+Run from the `Shiksha Sahayak` directory with the included corpus:
+
+```bash
+python benchmarks/redis_restore_benchmark.py \
+  --corpus benchmarks/corpus.jsonl \
+  --multipliers 1 2 5 --repeats 20 \
+  --output benchmarks/results/redis_restore.json
+```
+
+By default, the harness uses an in-memory Redis-compatible client, which
+measures serialization and Python restore work without network variability.
+To include Redis transfer and server behavior, set
+`VECTOR_STORE_BENCHMARK_REDIS_URL` to a dedicated benchmark Redis instance.
+The harness writes only a temporary, uniquely scoped key and deletes it after
+each format; use a non-production Redis database.
+
+The output reports payload bytes, serialization time, first (cold) restore
+time, and repeated full-restore mean/p50/p95/max. It does not reuse a
+`LocalVectorDB` object between loads. No performance thresholds are enforced
+in CI because timing depends on machine and Redis conditions. Results are
+measurements, not a promise that one format wins for every corpus.
