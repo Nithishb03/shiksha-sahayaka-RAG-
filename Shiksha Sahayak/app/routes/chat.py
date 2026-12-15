@@ -288,7 +288,17 @@ def ingest_documents():
             source_fingerprint, document_name=original_name
         )
         if vector_db is None:
-            docs = DocumentLoaderService.load_single_pdf(upload_path)
+            ocr_enabled = bool(current_app.config.get('PDF_OCR_ENABLED', True))
+            ocr_page_limit = int(current_app.config.get('PDF_OCR_MAX_PAGES', 10))
+            ocr_callback = (
+                current_app.llm_service.extract_text_from_pdf_page
+                if ocr_enabled and ocr_page_limit > 0 else None
+            )
+            docs = DocumentLoaderService.load_single_pdf(
+                upload_path,
+                ocr_callback=ocr_callback,
+                max_ocr_pages=ocr_page_limit if ocr_callback else 0,
+            )
             # The loader sees a random temporary path; citations must retain
             # the filename supplied by the user, never the internal temp name.
             for document in docs:
@@ -344,6 +354,7 @@ def ingest_documents():
             'pages': reported_total_pages,
             'extracted_pages': reported_extracted_pages,
             'chunks': len(vector_db.documents),
+            'ocr_pages': sum(1 for item in vector_db.documents if item.get('metadata', {}).get('extraction_status') == 'ocr'),
             'extraction_warning': (
                 f"Text was extracted from {reported_extracted_pages} of {reported_total_pages} pages."
                 if reported_extracted_pages < reported_total_pages else None
