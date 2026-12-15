@@ -14,6 +14,7 @@ import numpy as np
 import os
 import pickle
 import threading
+import time
 import uuid
 from collections import OrderedDict
 from pathlib import Path
@@ -436,14 +437,27 @@ class VectorStoreService:
         return vector_db
 
     def load_existing_db(self, collection_name: str = "shiksha_notes"):
-        """Load a local legacy pickle or a safe JSON Redis representation."""
+        """Load a local legacy pickle or a safe JSON Redis representation.
+
+        Emit stage timings so production logs can distinguish storage/network,
+        deserialization, matrix reconstruction, and BM25 initialization costs.
+        """
+        total_started = time.perf_counter()
+        read_ms = decode_ms = matrix_ms = 0.0
         if self.backend == "redis":
             if self.redis_client is None:
                 logger.warning("Redis unavailable; persistent vector index cannot be loaded.")
                 return None
+            started = time.perf_counter()
             raw = self.redis_client.get(self.redis_key)
+            read_ms = (time.perf_counter() - started) * 1000
             if not raw:
+                logger.info(
+                    "Vector index load miss [backend=redis] redis_get_ms=%.2f",
+                    read_ms,
+                )
                 return None
+            started = time.perf_counter()
             data = json.loads(raw)
             if data.get("version") != 1:
                 raise ValueError("Unsupported Redis vector-store format.")
@@ -454,20 +468,35 @@ class VectorStoreService:
             vectorizer.fixed_vocabulary_ = True
             vectorizer.idf_ = np.asarray(data["idf"], dtype=float)
             documents = data["documents"]
+            decode_ms = (time.perf_counter() - started) * 1000
+            started = time.perf_counter()
             matrix = vectorizer.transform([item["page_content"] for item in documents])
+            matrix_ms = (time.perf_counter() - started) * 1000
         else:
             if not self.store_path.exists():
                 logger.info("No existing local vector store found yet.")
                 return None
+            started = time.perf_counter()
             with self.store_path.open("rb") as store_file:
                 data = pickle.load(store_file)
+            read_ms = (time.perf_counter() - started) * 1000
             documents = data["documents"]
             vectorizer = data["vectorizer"]
             matrix = data["matrix"]
 
+        started = time.perf_counter()
         fingerprint = data.get("content_fingerprint") or _content_fingerprint(documents)
-        return LocalVectorDB(
+        vector_db = LocalVectorDB(
             documents, vectorizer, matrix, data.get("document_name"),
             content_fingerprint=fingerprint,
             source_fingerprint=data.get("source_fingerprint"),
         )
+        build_ms = (time.perf_counter() - started) * 1000
+        logger.info(
+            "Vector index loaded [backend=%s] chunks=%d redis_get_or_file_read_ms=%.2f "
+            "deserialize_ms=%.2f matrix_rebuild_ms=%.2f local_index_build_ms=%.2f "
+            "total_load_ms=%.2f",
+            self.backend, len(documents), read_ms, decode_ms, matrix_ms, build_ms,
+            (time.perf_counter() - total_started) * 1000,
+        )
+        return vector_db
