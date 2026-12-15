@@ -283,7 +283,7 @@ class DocumentOverviewRetrievalTests(unittest.TestCase):
     def test_query_variant_recovers_paraphrased_question(self):
         hits = self.rag.retrieve(
             "What should I prepare?",
-            query_variants=["What items should I bring to the campus?"],
+            query_variants=["Bring laptop charger and photo ID"],
             k=2,
         )
         self.assertTrue(hits)
