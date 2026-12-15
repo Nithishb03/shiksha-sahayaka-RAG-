@@ -11,6 +11,7 @@ import math
 import re
 from collections import Counter
 import numpy as np
+from scipy.sparse import csr_matrix
 import os
 import pickle
 import threading
@@ -289,11 +290,18 @@ class VectorStoreService:
 
     def _redis_payload(self, vector_db, collection_name):
         vectorizer = vector_db.vectorizer
+        matrix = vector_db.matrix.tocsr()
         payload = {
-            "version": 1,
+            "version": 2,
             "documents": vector_db.documents,
             "vocabulary": vectorizer.vocabulary_,
             "idf": vectorizer.idf_.tolist(),
+            "matrix": {
+                "data": matrix.data.tolist(),
+                "indices": matrix.indices.tolist(),
+                "indptr": matrix.indptr.tolist(),
+                "shape": list(matrix.shape),
+            },
             "document_name": vector_db.document_name,
             "content_fingerprint": vector_db.content_fingerprint,
             "source_fingerprint": vector_db.source_fingerprint,
@@ -459,7 +467,8 @@ class VectorStoreService:
                 return None
             started = time.perf_counter()
             data = json.loads(raw)
-            if data.get("version") != 1:
+            version = data.get("version")
+            if version not in {1, 2}:
                 raise ValueError("Unsupported Redis vector-store format.")
             params = dict(data["vectorizer"])
             params["ngram_range"] = tuple(params["ngram_range"])
@@ -470,8 +479,25 @@ class VectorStoreService:
             documents = data["documents"]
             decode_ms = (time.perf_counter() - started) * 1000
             started = time.perf_counter()
-            matrix = vectorizer.transform([item["page_content"] for item in documents])
+            if version == 2:
+                stored_matrix = data["matrix"]
+                matrix = csr_matrix(
+                    (
+                        np.asarray(stored_matrix["data"], dtype=float),
+                        np.asarray(stored_matrix["indices"], dtype=np.int32),
+                        np.asarray(stored_matrix["indptr"], dtype=np.int32),
+                    ),
+                    shape=tuple(stored_matrix["shape"]),
+                )
+            else:
+                matrix = vectorizer.transform(
+                    [item["page_content"] for item in documents]
+                )
             matrix_ms = (time.perf_counter() - started) * 1000
+            if matrix.shape[0] != len(documents):
+                raise ValueError("Persisted vector matrix does not match document count.")
+            if matrix.shape[1] != len(vectorizer.vocabulary_):
+                raise ValueError("Persisted vector matrix does not match vocabulary.")
         else:
             if not self.store_path.exists():
                 logger.info("No existing local vector store found yet.")
