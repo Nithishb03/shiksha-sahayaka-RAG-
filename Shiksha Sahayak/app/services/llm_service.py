@@ -411,7 +411,7 @@ class LLMService:
                 quote = re.sub(r"\s+", " ", item.quote).strip().casefold()
                 if not quote or quote not in source_text:
                     evidence_errors.append("non_verbatim_evidence")
-                if item.claim.casefold() not in answer.answer.casefold():
+                if item.claim.casefold() not in strip_markdown(answer.answer).casefold():
                     evidence_errors.append("evidence_claim_not_in_answer")
                 evidence_chunk_ids.add(item.chunk_id)
             if len(evidence) < len(answer_sentences):
