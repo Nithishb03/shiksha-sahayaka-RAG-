@@ -24,6 +24,26 @@ except ImportError:  # RAG schemas are introduced in the later project phases.
 logger = logging.getLogger(__name__)
 
 
+def _evidence_terms(text: str):
+    """Normalize content words for a conservative claim-to-quote support check."""
+    stop_words = {
+        "a", "an", "and", "are", "as", "at", "be", "been", "being", "by",
+        "do", "does", "did", "for", "from", "has", "have", "had", "in",
+        "into", "is", "it", "its", "of", "on", "or", "the", "this", "that",
+        "to", "was", "were", "what", "when", "where", "which", "who", "with",
+    }
+    terms = set()
+    for token in re.findall(r"[a-z0-9]+", (text or "").casefold()):
+        if len(token) <= 1 or token in stop_words:
+            continue
+        if len(token) > 4 and token.endswith("ies"):
+            token = token[:-3] + "y"
+        elif len(token) > 4 and token.endswith("s") and not token.endswith(("ss", "sis")):
+            token = token[:-1]
+        terms.add(token)
+    return terms
+
+
 def strip_markdown(text: str) -> str:
     """Remove common Markdown formatting from model output."""
     if not text:
@@ -419,6 +439,14 @@ class LLMService:
                     evidence_errors.append("non_verbatim_evidence")
                 if item.claim.casefold() not in strip_markdown(answer.answer).casefold():
                     evidence_errors.append("evidence_claim_not_in_answer")
+                claim_terms = _evidence_terms(item.claim)
+                quote_terms = _evidence_terms(item.quote)
+                claim_coverage = (
+                    len(claim_terms.intersection(quote_terms)) / len(claim_terms)
+                    if claim_terms else 0.0
+                )
+                if claim_coverage < 0.8:
+                    evidence_errors.append("evidence_quote_does_not_support_claim")
                 evidence_chunk_ids.add(item.chunk_id)
             if len(evidence) < len(answer_sentences):
                 evidence_errors.append("answer_sentence_without_evidence")
