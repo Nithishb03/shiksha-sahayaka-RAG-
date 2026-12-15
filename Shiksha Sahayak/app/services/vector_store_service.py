@@ -95,8 +95,9 @@ class LocalVectorDB:
         """Normalize searchable terms and remove English stop words."""
         tokens = re.findall(r"[a-z0-9]+", (text or "").lower())
         normalized = []
+        domain_stop_words = {"pdf", "uploaded", "upload", "document", "documents", "file", "files", "notes", "note", "according", "say"}
         for token in tokens:
-            if len(token) <= 1 or token in ENGLISH_STOP_WORDS:
+            if len(token) <= 1 or token in ENGLISH_STOP_WORDS or token in domain_stop_words:
                 continue
             # Small deterministic normalization handles common singular/plural
             # mismatches without introducing a heavyweight NLP dependency.
@@ -160,7 +161,7 @@ class LocalVectorDB:
         if not self.documents or k <= 0:
             return []
 
-        query_terms = self._tokens(query)
+        query_terms = list(dict.fromkeys(self._tokens(query)))
         if not query_terms:
             return []
 
@@ -179,7 +180,7 @@ class LocalVectorDB:
         required_coverage = (
             1.0 if len(query_terms) == 1
             else 0.5 if len(query_terms) == 2
-            else 0.67
+            else 0.5
         )
         eligible_indexes = set()
         for index, document in enumerate(self.documents):
