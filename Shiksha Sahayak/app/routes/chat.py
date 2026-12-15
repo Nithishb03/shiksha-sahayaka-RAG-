@@ -418,7 +418,10 @@ def _process_text_query(
             # Expand the question into source-friendly paraphrases before
             # sparse retrieval. If Gemini is unavailable, the method returns
             # an empty list and the original query is still searched.
-            query_variants = llm_service.expand_retrieval_queries(user_text)
+            expand_query = getattr(llm_service, "expand_retrieval_queries", None)
+            query_variants = (
+                expand_query(user_text) if callable(expand_query) else []
+            )
             chunks = rag_service.retrieve(
                 user_text, query_variants=query_variants
             )
