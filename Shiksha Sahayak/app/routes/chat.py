@@ -290,8 +290,9 @@ def ingest_documents():
         if vector_db is None:
             ocr_enabled = bool(current_app.config.get('PDF_OCR_ENABLED', True))
             ocr_page_limit = int(current_app.config.get('PDF_OCR_MAX_PAGES', 10))
+            llm_service = getattr(current_app, "llm_service", None)
             ocr_callback = (
-                current_app.llm_service.extract_text_from_pdf_page
+                getattr(llm_service, "extract_text_from_pdf_page", None)
                 if ocr_enabled and ocr_page_limit > 0 else None
             )
             docs = DocumentLoaderService.load_single_pdf(
