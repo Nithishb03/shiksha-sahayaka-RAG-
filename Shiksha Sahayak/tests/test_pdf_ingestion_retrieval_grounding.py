@@ -61,18 +61,14 @@ class PdfOcrFallbackTests(unittest.TestCase):
 
         fake_pixmap = SimpleNamespace(tobytes=lambda _kind: b"rendered-page")
         fake_page = SimpleNamespace(get_pixmap=lambda **_kwargs: fake_pixmap)
-        fake_document = SimpleNamespace(
-            __getitem__=lambda self, index: fake_page,
-            close=lambda: None,
-        )
-        fake_document.__class__ = type(
+        fake_document = type(
             "FakePdfDocument",
             (),
             {
                 "__getitem__": lambda self, index: fake_page,
                 "close": lambda self: None,
             },
-        )
+        )()
         fake_fitz = SimpleNamespace(
             open=lambda _path: fake_document,
             Matrix=lambda *_args: object(),
