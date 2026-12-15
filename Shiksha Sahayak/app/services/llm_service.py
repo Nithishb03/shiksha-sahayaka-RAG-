@@ -602,7 +602,9 @@ class LLMService:
         except Exception as exc:
             category = self.classify_generation_error(exc)
             if category == "transient":
-                extractive = self._build_extractive_rag_fallback(\n                    retrieved_chunks, user_query=user_query\n                )
+                extractive = self._build_extractive_rag_fallback(
+                    retrieved_chunks, user_query=user_query
+                )
                 if extractive is not None:
                     logger.warning(
                         "Gemini temporarily unavailable [session: %s]; "
